@@ -44,8 +44,8 @@ const team = [
   { name: "Ms. Soomaiya Hamid", role: "Founder", image: "/team/soomaiya.jpeg", description: "A Lecturer in Computer Science and Software Engineering with expertise in computer networks and cybersecurity." },
   { name: "Maya Khurshid Anwar", role: "Lead & AI Automation Engineer", image: "/team/maya.jpeg", description: "A Final Year Software Engineering Student from Jinnah University for Women." },
   { name: "Laiba Danish", role: "Backend Engineer", image: "/team/laiba.jpeg", description: "A Final Year Software Engineering Student from Jinnah University for Women." },
-  { name: "Imsha Anmol", role: "UI/UX Designer", image: "/team/imsha.jpeg", description: "A Final Year Software Engineering Student from Jinnah University for Women." },
-  { name: "Alishba Iftikhar", role: "Frontend Developer", image: "/team/alishba.jpeg", description: "A Final Year Software Engineering Student from Jinnah University for Women." },
+  { name: "Imsha Anmol", role: "Frontend Developer", image: "/team/imsha.jpeg", description: "A Final Year Software Engineering Student from Jinnah University for Women." },
+  { name: "Alishba Iftikhar", role: " UI/UX Designer & Documentation", image: "/team/alishba.jpeg", description: "A Final Year Software Engineering Student from Jinnah University for Women." },
 ];
 
 const SectionDivider = () => (
