@@ -216,7 +216,7 @@ const DesigningPortal = () => {
   const handleSaveDesign = async () => {
     const canvas = fabricCanvasRef.current;
     if (!canvas || !eventId) {
-      toast.error("Event id missing, is design ko event ke sath save nahi kar sakte.");
+      toast.error("Event ID is missing, so this design cannot be saved to an event.");
       return;
     }
     setSaving(true);
@@ -233,10 +233,10 @@ const DesigningPortal = () => {
         canvas_json: canvasJson,
       });
       if (error) throw error;
-      toast.success("Design event ke sath save ho gayi!");
+      toast.success("Design saved to the event successfully!");
     } catch (err) {
       console.error(err);
-      toast.error("Save nahi ho saka.");
+      toast.error("Unable to save the design.");
     } finally {
       setSaving(false);
     }

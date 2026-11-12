@@ -27,7 +27,7 @@ const addQr = async (
   canvas.add(img);
 };
 
-// All build functions (sirf last return line change kiya hai)
+// All build functions (only the last return line was changed)
 const buildElegantGoldCertificate = async () => {
   const W = 1200, H = 850;
   const canvas = new StaticCanvas(document.createElement("canvas"), { width: W, height: H, backgroundColor: "#FFFDF6" });
@@ -81,16 +81,16 @@ const buildSimpleBanner = async () => {
   return canvas.toObject(["data"]);
 };
 
-// Baaki sab build functions mein bhi last line ko `return canvas.toObject(["data"]);` kar do
-// (canvas.toJSON() fabric v7 me koi argument accept nahi karta, isliye toObject() use karo
-// jab bhi custom "data" property jaisi extra info JSON me chahiye ho)
+// In all other build functions, change the last line to `return canvas.toObject(["data"]);` as well
+// (canvas.toJSON() in Fabric v7 does not accept any arguments, so use toObject() instead
+// whenever extra info such as a custom "data" property is needed in the JSON)
 
 export const galleryTemplates: GalleryTemplate[] = [
   { key: "cert-elegant-gold",  name: "Elegant Gold",       category: "certificate", width: 1200, height: 850,  build: buildElegantGoldCertificate },
   { key: "cert-modern-blue",   name: "Modern Blue",         category: "certificate", width: 1200, height: 850,  build: buildModernBlueCertificate },
   { key: "poster-simple",      name: "Simple Poster",       category: "poster",      width: 900,  height: 1200, build: buildSimplePoster },
   { key: "banner-simple",      name: "Simple Banner",       category: "banner",      width: 1600, height: 500,  build: buildSimpleBanner },
-  // ... baaki templates same rakh do
+  // ... keep the remaining templates the same
 ];
 
 export const getTemplatesForCategory = (category: string): GalleryTemplate[] => {

@@ -20,15 +20,15 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Service role key use kar rahe hain kyunke RLS ke wajah se
-    // normal client admins table read nahi kar sakta
+    // Using the service role key because, due to RLS,
+    // a normal client cannot read the admins table
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL") ?? "",
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
     );
 
-    // Password verify karne ke liye Postgres ke crypt() function ko
-    // ek RPC ke zariye call karenge (neeche Step 2b mein banayenge)
+    // To verify the password, we call Postgres's crypt() function
+    // through an RPC (created below in Step 2b)
     const { data, error } = await supabase.rpc("verify_admin_login", {
       p_username: username,
       p_password: password,

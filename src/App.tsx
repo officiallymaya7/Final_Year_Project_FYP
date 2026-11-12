@@ -77,7 +77,7 @@ const App = () => (
             <Route path="dashboard" element={<AdminDashboard />} />
             <Route path="organizers" element={<AdminOrganizers />} />
             <Route path="events" element={<AdminEvents />} />
-            {/* subscriptions route yahan add hoga (Step 4) */}
+            {/* subscriptions route will be added here (Step 4) */}
             
           </Route>
 

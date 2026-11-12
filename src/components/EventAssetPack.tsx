@@ -48,8 +48,8 @@ const EventAssetPack = ({ eventId, eventName }: EventAssetPackProps) => {
         {/* My Elements: the one place for everything the user uploads for this event */}
         <div className="lg:col-span-2 p-5 rounded-2xl bg-card/40 border border-white/5 backdrop-blur-xl">
           <p className="text-sm text-gray-400 mb-4">
-            Logo, banner, certificate/ID card reference, social templates — jitni bhi files chahiye,
-            saari yahan upload karein. Yeh sab Design Studio ke editor me bhi seedha milengi.
+            Logo, banner, certificate/ID card reference, social templates — upload as many files as you need
+            here. They will also be available directly in the Design Studio editor.
           </p>
           <div className="[&_.text-slate-900]:!text-white [&_.bg-slate-50]:!bg-white/5 [&_.border-slate-200]:!border-white/10 [&_.bg-white]:!bg-white/10">
             <MyElementsPanel eventId={eventId} onInsert={() => {}} />

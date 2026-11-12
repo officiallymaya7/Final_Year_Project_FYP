@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import tailwindcssAnimate from "tailwindcss-animate";
 
 export default {
   darkMode: ["class"],
@@ -13,7 +14,7 @@ export default {
       },
     },
     extend: {
-      // Pricing cards aur glassmorphism ke liye zaroori
+      // Required for pricing cards and glassmorphism
       backdropBlur: {
         xs: '2px',
       },
@@ -84,7 +85,7 @@ export default {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
-        // Banner text ke liye infinite scroll
+        // For the banner text infinite scroll
         scroll: {
           "0%": { transform: "translateX(0)" },
           "100%": { transform: "translateX(-50%)" },
@@ -97,5 +98,5 @@ export default {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [tailwindcssAnimate],
 } satisfies Config;

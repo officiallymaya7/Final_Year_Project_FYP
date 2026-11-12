@@ -24,8 +24,8 @@ const AdminDashboard = () => {
   useEffect(() => {
     const fetchStats = async () => {
       try {
-        // Ab hum sab counts ek trusted Edge Function (admin-stats) se lete hain,
-        // jo service role key use karke RLS bypass karta hai (sirf server-side).
+        // We now fetch all counts from a trusted Edge Function (admin-stats),
+        // which uses the service role key to bypass RLS (server-side only).
         const { data, error: fnError } = await supabase.functions.invoke("admin-stats");
 
         if (fnError) throw fnError;

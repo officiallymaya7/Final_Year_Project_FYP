@@ -67,7 +67,7 @@ const EventCreationForm = ({ onClose, onSubmit }: Props) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
-      {/* 🔥 Poora dabba ab FORM ke andar hai taake button kaam kare */}
+      {/* 🔥 The whole block is now inside the FORM so the button works */}
       <form 
         onSubmit={handleSubmit} 
         className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-lg flex flex-col max-h-[90vh]"

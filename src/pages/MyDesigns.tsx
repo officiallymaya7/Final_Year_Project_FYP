@@ -37,7 +37,7 @@ const MyDesigns = () => {
       .order("created_at", { ascending: false });
 
     if (error) {
-      toast.error("Designs load nahi ho sakin. Supabase table check karein.");
+      toast.error("Unable to load designs. Please check the Supabase table.");
       console.error(error);
     } else {
       setDesigns(data || []);
@@ -53,9 +53,9 @@ const MyDesigns = () => {
     setDeletingId(id);
     const { error } = await supabase.from("designs").delete().eq("id", id);
     if (error) {
-      toast.error("Delete nahi ho saka.");
+      toast.error("Unable to delete the design.");
     } else {
-      toast.success("Design delete ho gayi.");
+      toast.success("Design deleted successfully.");
       setDesigns((prev) => prev.filter((d) => d.id !== id));
     }
     setDeletingId(null);
@@ -84,9 +84,9 @@ const MyDesigns = () => {
 
         {!loading && designs.length === 0 && (
           <div className="text-center py-24 text-muted-foreground">
-            <p className="mb-4">Abhi tak koi design save nahi ki gayi.</p>
+            <p className="mb-4">No designs have been saved yet.</p>
             <Button onClick={() => navigate("/dashboard/design")}>
-              Design Studio mein jayein
+              Go to Design Studio
             </Button>
           </div>
         )}

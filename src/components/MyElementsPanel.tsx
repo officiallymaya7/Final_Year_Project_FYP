@@ -29,7 +29,7 @@ const MyElementsPanel = ({ eventId, onInsert }: MyElementsPanelProps) => {
       setAssets(data);
     } catch (err) {
       console.error(err);
-      toast.error("My Elements load nahi ho sake.");
+      toast.error("Unable to load My Elements.");
     } finally {
       setIsLoading(false);
     }
@@ -47,10 +47,10 @@ const MyElementsPanel = ({ eventId, onInsert }: MyElementsPanelProps) => {
     try {
       const asset = await uploadEventAsset(file, eventId);
       setAssets((prev) => [asset, ...prev]);
-      toast.success("Element save ho gaya!");
+      toast.success("Element saved successfully!");
     } catch (err) {
       console.error(err);
-      toast.error("Upload nahi ho saka.");
+      toast.error("Upload failed.");
     } finally {
       setIsUploading(false);
       e.target.value = "";
@@ -61,10 +61,10 @@ const MyElementsPanel = ({ eventId, onInsert }: MyElementsPanelProps) => {
     try {
       await deleteEventAsset(assetId);
       setAssets((prev) => prev.filter((a) => a.id !== assetId));
-      toast.success("Element delete ho gaya.");
+      toast.success("Element deleted successfully.");
     } catch (err) {
       console.error(err);
-      toast.error("Delete nahi ho saka.");
+      toast.error("Unable to delete the element.");
     }
   };
 
@@ -98,7 +98,7 @@ const MyElementsPanel = ({ eventId, onInsert }: MyElementsPanelProps) => {
       </div>
 
       <p className="text-xs text-slate-500">
-        Is event ke liye apni saved images yahan se seedha canvas pe daalein.
+        Add your saved images for this event directly to the canvas from here.
       </p>
 
       {isLoading ? (
@@ -108,7 +108,7 @@ const MyElementsPanel = ({ eventId, onInsert }: MyElementsPanelProps) => {
       ) : assets.length === 0 ? (
         <div className="flex flex-col items-center gap-2 py-6 text-slate-400">
           <ImagePlus className="w-6 h-6" />
-          <p className="text-xs">Abhi koi element save nahi hua.</p>
+          <p className="text-xs">No elements saved yet.</p>
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-2">

@@ -5,7 +5,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-// Sirf inhi tables ko allow karenge (security ke liye whitelist)
+// Only these tables are allowed (whitelist for security)
 const ALLOWED_TABLES = ["profiles", "events", "certificates", "email_logs"];
 
 Deno.serve(async (req) => {

@@ -133,7 +133,7 @@ const UserProfile = () => {
     try {
       const newAvatarUrl = await uploadAvatar(profile.id);
 
-      // ✅ Agar upload fail ho toh purani url rakho
+      // ✅ If the upload fails, keep the old URL
       const finalAvatarUrl = newAvatarUrl || avatarUrl;
 
       const updates = {

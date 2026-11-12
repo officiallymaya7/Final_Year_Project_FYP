@@ -176,7 +176,7 @@ const Index = () => {
     }
   };
 
-  // ✅ Upcoming Events — aaj ke baad wale
+  // ✅ Upcoming Events — events after today
   const today = new Date().toISOString().split("T")[0];
   const upcomingEvents = events
     .filter(e => e.startDate && e.startDate >= today)
@@ -185,7 +185,7 @@ const Index = () => {
   // ✅ Recent Events — recently updated/created (top 5)
   const recentEvents = events.slice(0, 5);
 
-  // ✅ Stats — center card ab upcoming dikhayega
+  // ✅ Stats — the center card now shows upcoming events
   const stats = [
     {
       label: "Total Events",
@@ -198,7 +198,7 @@ const Index = () => {
       value: upcomingEvents.length > 0 ? upcomingEvents.length : "—",
       icon: TrendingUp,
       color: "text-purple-400",
-      // upcoming events ka preview bhi dikhao
+      // also show a preview of upcoming events
       preview: upcomingEvents.map(e => e.name).join(", ") || "No upcoming events",
     },
     {
@@ -217,7 +217,7 @@ const Index = () => {
 
   return (
     <div className="flex h-screen bg-background text-foreground">
-      {/* ✅ Sidebar — events aur click handler pass kiya */}
+      {/* ✅ Sidebar — events and click handler passed */}
       <DashboardSidebar
         activeType={activeType}
         onTypeChange={setActiveType}
@@ -258,7 +258,7 @@ const Index = () => {
                     <div className="text-sm text-muted-foreground font-medium uppercase">
                       {s.label}
                     </div>
-                    {/* ✅ Upcoming card mein preview */}
+                    {/* ✅ Upcoming card with preview */}
                     {s.preview && (
                       <p className="text-xs text-muted-foreground mt-2 truncate" title={s.preview}>
                         {s.preview}
@@ -331,7 +331,7 @@ const Index = () => {
                       </div>
                     ))}
 
-                    {/* All events — agar 5 se zyada hain */}
+                    {/* All events — if there are more than 5 */}
                     {events.length > 5 && (
                       <p className="text-xs text-center text-muted-foreground pt-1">
                         + {events.length - 5} more events. Use sidebar to browse all.

@@ -78,7 +78,7 @@ const DesignEditor = () => {
           .single();
 
         if (error || !data) {
-          toast.error("Ye saved design nahi mil saki.");
+          toast.error("This saved design could not be found.");
           setLoadingSaved(false);
           return;
         }
@@ -253,7 +253,7 @@ const DesignEditor = () => {
           })
           .eq("id", meta.savedRowId);
         if (error) throw error;
-        toast.success("Design update ho gayi!");
+        toast.success("Design updated successfully!");
       } else {
         const { data, error } = await supabase
           .from("designs")
@@ -269,7 +269,7 @@ const DesignEditor = () => {
           .single();
 
         if (error) throw error;
-        toast.success("Design save ho gayi! Ab 'My Designs' mein milegi.");
+        toast.success("Design saved successfully! You can find it under 'My Designs'.");
         if (data) {
           setMeta((prev) => (prev ? { ...prev, savedRowId: data.id } : prev));
           navigate(`/dashboard/design/saved/${data.id}`, { replace: true });
@@ -278,7 +278,7 @@ const DesignEditor = () => {
     } catch (err: unknown) {
       console.error(err);
       toast.error(
-        "Save nahi ho saka. Supabase mein 'designs' table check karein (setup notes dekhein)."
+        "Unable to save. Please check the 'designs' table in Supabase (see the setup notes)."
       );
     } finally {
       setSaving(false);
@@ -296,7 +296,7 @@ const DesignEditor = () => {
   if (!meta) {
     return (
       <div className="min-h-screen bg-white flex items-center justify-center flex-col gap-4">
-        <p className="text-slate-400">Design/Template nahi mila.</p>
+        <p className="text-slate-400">Design/Template not found.</p>
         <Button onClick={() => navigate("/dashboard/design")}>Back to Design Studio</Button>
       </div>
     );
