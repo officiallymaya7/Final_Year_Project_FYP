@@ -1,0 +1,50 @@
+---
+description: CREOVATOR FYP safety, preservation, Git, and database rules for all sessions
+alwaysApply: true
+---
+
+# CREOVATOR Safety Rules
+
+Improve the existing FYP into a professional, secure product. Do not rebuild, redesign, or replace the stack without explicit approval.
+
+## Preserve first
+
+- Keep existing architecture, branding, working features, database, and user data.
+- Inspect the current implementation before changing anything. Prefer small, targeted fixes over rewrites.
+- Never delete files, features, components, tables, or functionality unless the user explicitly asks.
+- Tag `creovator-baseline-v1` is the protected original baseline. Do not move, delete, or overwrite it.
+
+## Database and Supabase (production)
+
+- Use the existing linked Supabase FYP project only. Do not create or switch to another database.
+- Treat that project as **production**, including localhost (`VITE_SUPABASE_*` points at it).
+- No backup exists yet. Do not modify the database until a backup exists **and** the user approves the change.
+- Never run destructive SQL or CLI: `DROP`, `TRUNCATE`, `DELETE`, reset, `db reset`, `db push` without approval.
+- Never run migrations, schema changes, RLS changes, or direct DB writes without explicit user approval.
+- Before any proposed DB change, present: exact SQL, purpose, impact, risks, and rollback. Wait for approval.
+
+## Secrets and environment
+
+- Never expose, print, overwrite, or commit `.env`, API keys, tokens, passwords, or service-role keys.
+- Do not change environment variables or Vercel/Supabase secrets unless the user approves.
+
+## Git and deployment
+
+- Work only on branch `development`.
+- Never push, merge, deploy, or change `main` without explicit approval.
+- Never `git reset --hard`, `git clean`, force-push, or other destructive Git operations.
+- Do not commit or push unless the user asks.
+
+## Task workflow
+
+1. Inspect existing code.
+2. For significant work, present a plan and wait for approval.
+3. Implement **only** the approved task. No unrelated edits.
+4. Test the affected flow and nearby regressions.
+5. Report: modified files, what changed, test results, remaining risks, pending issues.
+6. If an action could harm functionality, security, or data, stop and ask.
+
+## Permissions
+
+- Never bypass terminal permissions or user approval prompts.
+- Do not deploy to Vercel/Supabase or send real emails/payments unless the user explicitly requests it.
