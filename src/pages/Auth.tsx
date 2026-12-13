@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,8 +9,13 @@ import creovatorLogo from "@/assets/creovator-logo.png";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 
+/** Login unless the URL explicitly asks for signup. Used by /auth and /auth?mode=signup. */
+export const isLoginFromSearch = (searchParams: URLSearchParams) =>
+  searchParams.get("mode") !== "signup";
+
 const Auth = () => {
-  const [isLogin, setIsLogin] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isLogin = isLoginFromSearch(searchParams);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -198,7 +203,11 @@ const Auth = () => {
   };
 
   const toggle = () => {
-    setIsLogin(!isLogin);
+    if (isLogin) {
+      setSearchParams({ mode: "signup" }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
     setErrors({});
     setForm({ name: "", email: "", password: "", confirmPassword: "" });
     setShowOTP(false);

@@ -56,7 +56,8 @@ const SectionDivider = () => (
 
 const SaasLanding = () => {
   const navigate = useNavigate();
-  const goAuth = () => navigate("/auth");
+  const goAuth = (mode: "login" | "signup" = "login") =>
+    navigate(mode === "signup" ? "/auth?mode=signup" : "/auth");
   const goToPayment = (plan: typeof plans[number]) => navigate("/payment", { state: { plan } });
   
   const stepSectionRef = useRef<HTMLDivElement>(null);
@@ -168,8 +169,8 @@ const SaasLanding = () => {
             ))}
           </nav>
           <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" onClick={goAuth}>Login</Button>
-            <Button size="sm" onClick={goAuth}>Sign Up</Button>
+            <Button variant="outline" size="sm" onClick={() => goAuth("login")}>Login</Button>
+            <Button size="sm" onClick={() => goAuth("signup")}>Sign Up</Button>
           </div>
         </div>
       </header>
@@ -190,7 +191,7 @@ const SaasLanding = () => {
             Empowering organizers with AI to transform complex event planning into automated, high-impact experiences.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
-            <Button size="lg" onClick={goAuth} className="h-14 px-8 text-lg font-bold shadow-xl shadow-primary/20">
+            <Button size="lg" onClick={() => goAuth("signup")} className="h-14 px-8 text-lg font-bold shadow-xl shadow-primary/20">
               Get Started <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
             <Button variant="outline" size="lg" onClick={scrollToDemo} className="h-14 px-8 text-lg font-bold border-primary/30 bg-primary/5">
