@@ -32,6 +32,7 @@ import { AdminAuthProvider } from "@/admin/context/AdminAuthContext";
 import AdminLogin from "@/admin/pages/AdminLogin";
 import AdminLayout from "@/admin/components/AdminLayout";
 import AdminDashboard from "@/admin/pages/AdminDashboard";
+import RequireAuth from "@/components/RequireAuth";
 
 
 const queryClient = new QueryClient();
@@ -50,26 +51,26 @@ const App = () => (
 
           <Route path="/payment" element={<PaymentPage />} />
           <Route path="/auth" element={<Auth />} />
-          <Route path="/profile" element={<UserProfile />} />
 
-          <Route path="/dashboard" element={<Landing />} />
-          <Route path="/dashboard/manage" element={<Index />} />
-          <Route path="/dashboard/certificates" element={<CertificateTemplates />} />
-          <Route path="/dashboard/designer" element={<DesigningPortal />} />
-          <Route path="/dashboard/id-cards" element={<IdCardPage />} />
-          <Route path="/dashboard/qr-scan" element={<QrScanPage />} />
-          <Route path="/dashboard/event/:eventId" element={<EventWorkspace />} />
-          <Route path="/dashboard/event/:eventId/participants" element={<EventParticipants />} />
-          <Route path="/dashboard/content-generation" element={<ContentGeneration />} />
-          <Route path="/dashboard/email-automation" element={<EmailAutomation />} />
-
-          {/* Design Studio (new) */}
-          <Route path="/dashboard/design" element={<DesignStudio />} />
-          <Route path="/dashboard/design/my" element={<MyDesigns />} />
-          <Route path="/dashboard/design/editor/:templateId" element={<DesignEditor />} />
-          <Route path="/dashboard/design/saved/:designId" element={<DesignEditor />} />
-          <Route path="/dashboard/event/:eventId/design" element={<DesignPackageCreator />} />
-          <Route path="/dashboard/event/:eventId/design/editor" element={<DesignPackageEditor />} />
+          <Route element={<RequireAuth />}>
+            <Route path="/profile" element={<UserProfile />} />
+            <Route path="/dashboard" element={<Landing />} />
+            <Route path="/dashboard/manage" element={<Index />} />
+            <Route path="/dashboard/certificates" element={<CertificateTemplates />} />
+            <Route path="/dashboard/designer" element={<DesigningPortal />} />
+            <Route path="/dashboard/id-cards" element={<IdCardPage />} />
+            <Route path="/dashboard/qr-scan" element={<QrScanPage />} />
+            <Route path="/dashboard/event/:eventId" element={<EventWorkspace />} />
+            <Route path="/dashboard/event/:eventId/participants" element={<EventParticipants />} />
+            <Route path="/dashboard/content-generation" element={<ContentGeneration />} />
+            <Route path="/dashboard/email-automation" element={<EmailAutomation />} />
+            <Route path="/dashboard/design" element={<DesignStudio />} />
+            <Route path="/dashboard/design/my" element={<MyDesigns />} />
+            <Route path="/dashboard/design/editor/:templateId" element={<DesignEditor />} />
+            <Route path="/dashboard/design/saved/:designId" element={<DesignEditor />} />
+            <Route path="/dashboard/event/:eventId/design" element={<DesignPackageCreator />} />
+            <Route path="/dashboard/event/:eventId/design/editor" element={<DesignPackageEditor />} />
+          </Route>
 
           {/* Admin Panel Routes */}
           <Route path="/admin/login" element={<AdminLogin />} />
