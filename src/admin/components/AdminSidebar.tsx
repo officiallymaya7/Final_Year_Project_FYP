@@ -4,62 +4,88 @@ import {
   Users,
   CalendarDays,
   CreditCard,
-  LogOut,
-  Sparkles,
+  Wallet,
+  Package,
+  ScrollText,
+  Settings,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
-import { useAdminAuth } from "@/admin/context/AdminAuthContext";
+import creovatorLogo from "@/assets/creovator-logo.png";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 const NAV_ITEMS = [
-  { label: "Dashboard", to: "/admin/dashboard", icon: LayoutDashboard },
-  { label: "Event Managers", to: "/admin/organizers", icon: Users },
+  { label: "Overview", to: "/admin/dashboard", icon: LayoutDashboard },
+  { label: "Organizers", to: "/admin/organizers", icon: Users },
   { label: "Events", to: "/admin/events", icon: CalendarDays },
   { label: "Subscriptions", to: "/admin/subscriptions", icon: CreditCard },
+  { label: "Plans", to: "/admin/plans", icon: Package },
+  { label: "Payments", to: "/admin/payments", icon: Wallet },
+  { label: "Audit Logs", to: "/admin/audit", icon: ScrollText },
+  { label: "Settings", to: "/admin/settings", icon: Settings },
 ];
 
-const AdminSidebar = () => {
-  const { admin, logout } = useAdminAuth();
+type AdminSidebarProps = {
+  collapsed: boolean;
+  onToggle: () => void;
+};
 
+const AdminSidebar = ({ collapsed, onToggle }: AdminSidebarProps) => {
   return (
-    <aside className="w-64 h-screen sticky top-0 flex flex-col bg-sidebar border-r border-sidebar-border">
-      <div className="flex items-center gap-2 px-6 h-16 border-b border-sidebar-border">
-        <Sparkles className="w-5 h-5 text-sidebar-primary" />
-        <span className="font-semibold text-sidebar-foreground">CreoVator</span>
-        <span className="text-xs text-muted-foreground ml-auto">Admin</span>
+    <aside
+      className={cn(
+        "h-screen sticky top-0 flex flex-col bg-sidebar border-r border-sidebar-border transition-[width] duration-200",
+        collapsed ? "w-[72px]" : "w-64"
+      )}
+    >
+      <div className="flex items-center gap-2 px-3 h-16 border-b border-sidebar-border">
+        <img
+          src={creovatorLogo}
+          alt="CreoVator"
+          className={cn("object-contain", collapsed ? "h-8 w-8" : "h-10 w-auto max-w-[140px]")}
+        />
+        {!collapsed && (
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-sidebar-foreground truncate">CreoVator</p>
+            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Super Admin</p>
+          </div>
+        )}
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1">
+      <nav className="flex-1 px-2 py-4 space-y-1 overflow-y-auto">
         {NAV_ITEMS.map(({ label, to, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}
+            title={label}
             className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-md text-sm transition-colors ${
+              cn(
+                "flex items-center gap-3 rounded-md text-sm transition-colors",
+                collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2.5",
                 isActive
                   ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
                   : "text-sidebar-foreground/70 hover:bg-sidebar-accent/50 hover:text-sidebar-foreground"
-              }`
+              )
             }
           >
-            <Icon className="w-4 h-4" />
-            {label}
+            <Icon className="w-4 h-4 shrink-0" />
+            {!collapsed && <span className="truncate">{label}</span>}
           </NavLink>
         ))}
       </nav>
 
-      <div className="px-3 py-4 border-t border-sidebar-border">
-        <div className="px-3 py-2 mb-2">
-          <p className="text-xs text-muted-foreground">Signed in as</p>
-          <p className="text-sm font-medium text-sidebar-foreground truncate">
-            {admin?.username}
-          </p>
-        </div>
-        <button
-          onClick={logout}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-md text-sm text-sidebar-foreground/70 hover:bg-destructive/10 hover:text-destructive transition-colors"
+      <div className="p-2 border-t border-sidebar-border">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="w-full justify-center text-sidebar-foreground/70"
+          onClick={onToggle}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
-          <LogOut className="w-4 h-4" />
-          Log out
-        </button>
+          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </Button>
       </div>
     </aside>
   );

@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Eye, EyeOff, ArrowLeft, Mail } from "lucide-react";
 import creovatorLogo from "@/assets/creovator-logo.png";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
+import { postLoginPath } from "@/lib/roles";
 
 /** Login unless the URL explicitly asks for signup. Used by /auth and /auth?mode=signup. */
 export const isLoginFromSearch = (searchParams: URLSearchParams) =>
@@ -16,9 +17,11 @@ export const isLoginFromSearch = (searchParams: URLSearchParams) =>
 const Auth = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const isLogin = isLoginFromSearch(searchParams);
+  const suspendedNotice = searchParams.get("suspended") === "1";
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Public signup always creates a non-privileged organizer (user_metadata only; not used for authz).
   const [role] = useState("organizer");
 
   // OTP States
@@ -39,6 +42,18 @@ const Auth = () => {
     confirmPassword: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // If already signed in, send the user to their authorized dashboard.
+  useEffect(() => {
+    let mounted = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!mounted || !data.session?.user) return;
+      navigate(postLoginPath(data.session.user), { replace: true });
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [navigate]);
 
   const update = (field: string, value: string) => {
     setForm((f) => ({ ...f, [field]: value }));
@@ -160,7 +175,8 @@ const Auth = () => {
       otpRefs.current[0]?.focus();
     } else {
       toast({ title: "Email Verified! ✅", description: "Account created successfully." });
-      navigate("/dashboard");
+      const { data: sessionData } = await supabase.auth.getSession();
+      navigate(postLoginPath(sessionData.session?.user), { replace: true });
     }
   };
 
@@ -188,7 +204,7 @@ const Auth = () => {
         toast({ title: "OTP Sent! 📧", description: `Check ${form.email} for 8-digit code.` });
       }
     } else {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: form.email,
         password: form.password,
       });
@@ -196,8 +212,18 @@ const Auth = () => {
       if (error) {
         toast({ variant: "destructive", title: "Login Failed", description: error.message });
       } else {
+        const path = postLoginPath(data.user);
+        if (path.includes("suspended")) {
+          await supabase.auth.signOut();
+          toast({
+            variant: "destructive",
+            title: "Account suspended",
+            description: "Contact CreoVator support for assistance.",
+          });
+          return;
+        }
         toast({ title: "Welcome back!", description: "Logging you in..." });
-        navigate("/dashboard");
+        navigate(path, { replace: true });
       }
     }
   };
@@ -306,11 +332,18 @@ const Auth = () => {
         </button>
         <Card className="bg-card/60 backdrop-blur-xl border-border/50 shadow-2xl shadow-primary/5">
           <CardContent className="p-8">
+            {suspendedNotice && (
+              <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                This account is suspended. Organizer access is blocked until an administrator reactivates it.
+              </div>
+            )}
             <div className="text-center mb-8">
             <img src={creovatorLogo} alt="Creovator" className="h-16 mx-auto mb-4 object-contain scale-[3]" />
               <h1 className="text-2xl font-bold">{isLogin ? "Welcome Back" : "Create Account"}</h1>
               <p className="text-sm text-muted-foreground mt-1">
-                {isLogin ? "Sign in to your account" : "Get started with Creovator"}
+                {isLogin
+                  ? "One login for organizers and Super Admins"
+                  : "Get started with Creovator"}
               </p>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4">

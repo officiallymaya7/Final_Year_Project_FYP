@@ -3,6 +3,7 @@ import { Navigate, Outlet } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { isAccountSuspended } from "@/lib/roles";
 
 const RequireAuth = () => {
   const [session, setSession] = useState<Session | null>(null);
@@ -48,6 +49,10 @@ const RequireAuth = () => {
 
   if (!session) {
     return <Navigate to="/auth" replace />;
+  }
+
+  if (isAccountSuspended(session.user)) {
+    return <Navigate to="/auth?suspended=1" replace />;
   }
 
   return <Outlet />;

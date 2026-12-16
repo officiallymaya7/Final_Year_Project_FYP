@@ -1,64 +1,86 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  ReactNode,
+  useCallback,
+} from "react";
+import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-
-interface AdminUser {
-  id: string;
-  username: string;
-}
+import { isSuperAdmin, isAccountSuspended } from "@/lib/roles";
 
 interface AdminAuthContextType {
-  admin: AdminUser | null;
+  user: User | null;
+  session: Session | null;
+  isAdmin: boolean;
   isLoading: boolean;
-  login: (username: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  logout: () => void;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefined);
 
-const ADMIN_SESSION_KEY = "creovator_admin_session";
-
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
-  const [admin, setAdmin] = useState<AdminUser | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => {
-    // Restore a previously verified admin session (set after a successful login).
-    const saved = sessionStorage.getItem(ADMIN_SESSION_KEY);
-    if (saved) {
-      setAdmin(JSON.parse(saved));
-    }
+  const applySession = useCallback((next: Session | null) => {
+    setSession(next);
+    setUser(next?.user ?? null);
     setIsLoading(false);
   }, []);
 
-  const login = async (username: string, password: string) => {
-    // Credentials are verified server-side by the `admin-login` Edge Function,
-    // which checks them against the `admins` table via the `verify_admin_login`
-    // Postgres function (password hashes never leave the database).
-    try {
-      const { data, error } = await supabase.functions.invoke("admin-login", {
-        body: { username, password },
+  const refresh = useCallback(async () => {
+    const { data } = await supabase.auth.getSession();
+    applySession(data.session);
+  }, [applySession]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (mounted) applySession(data.session);
+      })
+      .catch(() => {
+        if (mounted) applySession(null);
       });
 
-      if (error || !data?.success || !data?.admin) {
-        return { success: false, error: data?.error ?? "Invalid username or password" };
-      }
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (mounted) applySession(nextSession);
+    });
 
-      const adminUser: AdminUser = { id: data.admin.id, username: data.admin.username };
-      setAdmin(adminUser);
-      sessionStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(adminUser));
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: "Could not reach the server. Please try again." };
-    }
-  };
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [applySession]);
 
-  const logout = () => {
-    setAdmin(null);
-    sessionStorage.removeItem(ADMIN_SESSION_KEY);
-  };
+  const logout = useCallback(async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setSession(null);
+  }, []);
+
+  const admin =
+    !!user && isSuperAdmin(user) && !isAccountSuspended(user);
 
   return (
-    <AdminAuthContext.Provider value={{ admin, isLoading, login, logout }}>
+    <AdminAuthContext.Provider
+      value={{
+        user,
+        session,
+        isAdmin: admin,
+        isLoading,
+        logout,
+        refresh,
+      }}
+    >
       {children}
     </AdminAuthContext.Provider>
   );
