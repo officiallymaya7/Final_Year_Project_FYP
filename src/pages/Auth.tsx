@@ -1,5 +1,5 @@
-import { useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useRef, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,12 +8,22 @@ import { Eye, EyeOff, ArrowLeft, Mail } from "lucide-react";
 import creovatorLogo from "@/assets/creovator-logo.png";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
+import { isAccountSuspended, isSuperAdmin, isDemoAccount } from "@/lib/roles";
+import { navigateAfterAuth } from "@/lib/onboarding";
+import { resolveSelectedPlanCode, saveSelectedPlan } from "@/lib/planSelection";
+
+/** Login unless the URL explicitly asks for signup. Used by /auth and /auth?mode=signup. */
+export const isLoginFromSearch = (searchParams: URLSearchParams) =>
+  searchParams.get("mode") !== "signup";
 
 const Auth = () => {
-  const [isLogin, setIsLogin] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isLogin = isLoginFromSearch(searchParams);
+  const suspendedNotice = searchParams.get("suspended") === "1";
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Public signup always creates a non-privileged organizer (user_metadata only; not used for authz).
   const [role] = useState("organizer");
 
   // OTP States
@@ -34,6 +44,35 @@ const Auth = () => {
     confirmPassword: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // Persist plan from ?plan= across auth / OTP
+  useEffect(() => {
+    const code = resolveSelectedPlanCode({ searchParams });
+    if (code) saveSelectedPlan(code);
+  }, [searchParams]);
+
+  // If already signed in, send the user to their authorized destination.
+  useEffect(() => {
+    let mounted = true;
+    void supabase.auth.getSession().then(async ({ data }) => {
+      if (!mounted || !data.session?.user) return;
+      const user = data.session.user;
+      if (isAccountSuspended(user)) {
+        navigate("/auth?suspended=1", { replace: true });
+        return;
+      }
+      if (isSuperAdmin(user) || isDemoAccount(user)) {
+        const path = await navigateAfterAuth(user, searchParams);
+        navigate(path, { replace: true });
+        return;
+      }
+      const path = await navigateAfterAuth(user, searchParams);
+      navigate(path, { replace: true });
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [navigate, searchParams]);
 
   const update = (field: string, value: string) => {
     setForm((f) => ({ ...f, [field]: value }));
@@ -155,7 +194,14 @@ const Auth = () => {
       otpRefs.current[0]?.focus();
     } else {
       toast({ title: "Email Verified! ✅", description: "Account created successfully." });
-      navigate("/dashboard");
+      const { data: sessionData } = await supabase.auth.getSession();
+      const user = sessionData.session?.user;
+      if (!user) {
+        navigate("/payment", { replace: true });
+        return;
+      }
+      const path = await navigateAfterAuth(user, searchParams);
+      navigate(path, { replace: true });
     }
   };
 
@@ -183,7 +229,7 @@ const Auth = () => {
         toast({ title: "OTP Sent! 📧", description: `Check ${form.email} for 8-digit code.` });
       }
     } else {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: form.email,
         password: form.password,
       });
@@ -191,14 +237,33 @@ const Auth = () => {
       if (error) {
         toast({ variant: "destructive", title: "Login Failed", description: error.message });
       } else {
+        if (isAccountSuspended(data.user)) {
+          await supabase.auth.signOut();
+          toast({
+            variant: "destructive",
+            title: "Account suspended",
+            description: "Contact CreoVator support for assistance.",
+          });
+          return;
+        }
         toast({ title: "Welcome back!", description: "Logging you in..." });
-        navigate("/dashboard");
+        const path = await navigateAfterAuth(data.user, searchParams);
+        navigate(path, { replace: true });
       }
     }
   };
 
   const toggle = () => {
-    setIsLogin(!isLogin);
+    const plan = searchParams.get("plan");
+    if (isLogin) {
+      const next: Record<string, string> = { mode: "signup" };
+      if (plan) next.plan = plan;
+      setSearchParams(next, { replace: true });
+    } else {
+      const next: Record<string, string> = {};
+      if (plan) next.plan = plan;
+      setSearchParams(next, { replace: true });
+    }
     setErrors({});
     setForm({ name: "", email: "", password: "", confirmPassword: "" });
     setShowOTP(false);
@@ -297,11 +362,18 @@ const Auth = () => {
         </button>
         <Card className="bg-card/60 backdrop-blur-xl border-border/50 shadow-2xl shadow-primary/5">
           <CardContent className="p-8">
+            {suspendedNotice && (
+              <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                This account is suspended. Organizer access is blocked until an administrator reactivates it.
+              </div>
+            )}
             <div className="text-center mb-8">
             <img src={creovatorLogo} alt="Creovator" className="h-16 mx-auto mb-4 object-contain scale-[3]" />
               <h1 className="text-2xl font-bold">{isLogin ? "Welcome Back" : "Create Account"}</h1>
               <p className="text-sm text-muted-foreground mt-1">
-                {isLogin ? "Sign in to your account" : "Get started with Creovator"}
+                {isLogin
+                  ? "One login for organizers and Super Admins"
+                  : "Get started with Creovator"}
               </p>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4">

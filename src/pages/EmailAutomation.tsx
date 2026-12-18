@@ -8,6 +8,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 import DashboardHeader from "@/components/DashboardHeader";
+import FeatureGate from "@/components/FeatureGate";
+import { loadCurrentUserPlan } from "@/lib/planAccess";
+import type { UserPlanSnapshot } from "@/lib/entitlements";
 
 interface EventRow {
   id: string;
@@ -25,6 +28,8 @@ const EmailAutomation = () => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const { toast } = useToast();
+  const [plan, setPlan] = useState<UserPlanSnapshot | null>(null);
+  const [planLoading, setPlanLoading] = useState(true);
 
   const [events, setEvents] = useState<EventRow[]>([]);
   const [selectedEventId, setSelectedEventId] = useState("");
@@ -35,6 +40,13 @@ const EmailAutomation = () => {
   const [subject, setSubject] = useState("");
   const [content, setContent] = useState("");
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    void loadCurrentUserPlan().then((snap) => {
+      setPlan(snap);
+      setPlanLoading(false);
+    });
+  }, []);
 
   // Load text passed in from Content Generation
   useEffect(() => {
@@ -154,6 +166,12 @@ const EmailAutomation = () => {
   const participantsWithEmail = participants.filter((p) => p.email);
 
   return (
+    <FeatureGate
+      snapshot={plan}
+      loading={planLoading}
+      flag="email_automation"
+      featureLabel="Email automation"
+    >
     <div className="min-h-screen bg-background flex flex-col">
       <DashboardHeader />
 
@@ -292,6 +310,7 @@ const EmailAutomation = () => {
         </div>
       </div>
     </div>
+    </FeatureGate>
   );
 };
 

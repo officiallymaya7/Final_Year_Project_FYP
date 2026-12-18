@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -6,7 +6,11 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { motion } from "framer-motion";
 import creovatorLogo from "@/assets/creovator-logo.png";
-import heroBg from "@/assets/hero-bg.jpg"; 
+import heroBg from "@/assets/hero-bg.jpg";
+import { fetchActiveSubscriptionPlans, formatPkr, type DisplayPlan } from "@/lib/plans";
+import { saveSelectedPlan, authPathForPlan, paymentPathForPlan } from "@/lib/planSelection";
+import { supabase } from "@/lib/supabase";
+import { Loader2 } from "lucide-react";
 
 import {
   Zap, Upload, Mail, QrCode, Play, ArrowRight, Check, Sparkles, Palette, BarChart3,BrainCircuit, Layers3,  MonitorSmartphone, Stamp,
@@ -34,12 +38,6 @@ const steps = [
   { num: "05", title: "Design Materials", desc: "Auto-generate beautiful certificates and promotional materials." },
 ];
 
-const plans = [
-  { name: "Basic", price: "₨2,520", period: "/month", features: ["5 Events/month", "100 Participants", "Basic Email Support", "Basic Templates"], highlighted: false },
-  { name: "Pro", price: "₨8,120", period: "/month", features: ["Unlimited Events", "1,000 Participants", "Limited Email Automation", "Custom Templates", "Analytics", "QR Check-in"], highlighted: true },
-  { name: "Enterprise", price: "₨27,720", period: "/month", features: ["Unlimited Events", "5,000 Participants", "Bulk Creation", "Email Automation", "AI Content Generation", "Analytics", "QR Check-in"], highlighted: false },
-];
-
 const team = [
   { name: "Ms. Soomaiya Hamid", role: "Founder", image: "/team/soomaiya.jpeg", description: "A Lecturer in Computer Science and Software Engineering with expertise in computer networks and cybersecurity." },
   { name: "Maya Khurshid Anwar", role: "Lead & AI Automation Engineer", image: "/team/maya.jpeg", description: "A Final Year Software Engineering Student from Jinnah University for Women." },
@@ -56,13 +54,46 @@ const SectionDivider = () => (
 
 const SaasLanding = () => {
   const navigate = useNavigate();
-  const goAuth = () => navigate("/auth");
-  const goToPayment = (plan: typeof plans[number]) => navigate("/payment", { state: { plan } });
-  
+  const [plans, setPlans] = useState<DisplayPlan[]>([]);
+  const [plansLoading, setPlansLoading] = useState(true);
+  const [plansError, setPlansError] = useState<string | null>(null);
+
+  const goAuth = (mode: "login" | "signup" = "login") =>
+    navigate(mode === "signup" ? "/auth?mode=signup" : "/auth");
+
+  const goToPayment = async (plan: DisplayPlan) => {
+    if (!plan.isActive) return;
+    saveSelectedPlan(plan.code, plan.name);
+    const { data } = await supabase.auth.getSession();
+    const session = data.session;
+    if (!session?.user) {
+      navigate(authPathForPlan("signup", plan.code));
+      return;
+    }
+    navigate(paymentPathForPlan(plan.code), {
+      state: { planCode: plan.code, planName: plan.name },
+    });
+  };
+
   const stepSectionRef = useRef<HTMLDivElement>(null);
   const stepTriggerRef = useRef<HTMLDivElement>(null);
   const featureSectionRef = useRef<HTMLDivElement>(null);
   const featureTriggerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      setPlansLoading(true);
+      const res = await fetchActiveSubscriptionPlans();
+      if (!mounted) return;
+      setPlans(res.plans);
+      setPlansError(res.error);
+      setPlansLoading(false);
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (stepSectionRef.current && stepTriggerRef.current) {
@@ -168,8 +199,8 @@ const SaasLanding = () => {
             ))}
           </nav>
           <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" onClick={goAuth}>Login</Button>
-            <Button size="sm" onClick={goAuth}>Sign Up</Button>
+            <Button variant="outline" size="sm" onClick={() => goAuth("login")}>Login</Button>
+            <Button size="sm" onClick={() => goAuth("signup")}>Sign Up</Button>
           </div>
         </div>
       </header>
@@ -190,7 +221,7 @@ const SaasLanding = () => {
             Empowering organizers with AI to transform complex event planning into automated, high-impact experiences.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
-            <Button size="lg" onClick={goAuth} className="h-14 px-8 text-lg font-bold shadow-xl shadow-primary/20">
+            <Button size="lg" onClick={() => goAuth("signup")} className="h-14 px-8 text-lg font-bold shadow-xl shadow-primary/20">
               Get Started <ArrowRight className="ml-2 h-5 w-5" />
             </Button>
             <Button variant="outline" size="lg" onClick={scrollToDemo} className="h-14 px-8 text-lg font-bold border-primary/30 bg-primary/5">
@@ -309,10 +340,23 @@ const SaasLanding = () => {
             <p className="text-muted-foreground mt-6">Choose the perfect plan for your next big event.</p>
           </div>
 
+          {plansLoading ? (
+            <div className="flex justify-center items-center min-h-[320px] text-muted-foreground gap-2">
+              <Loader2 className="h-5 w-5 animate-spin" /> Loading plans…
+            </div>
+          ) : plansError || plans.length === 0 ? (
+            <div className="text-center max-w-lg mx-auto py-16 px-4 rounded-3xl border border-border/50 bg-card/40">
+              <p className="text-foreground font-medium mb-2">Plans temporarily unavailable</p>
+              <p className="text-sm text-muted-foreground mb-6">
+                {plansError || "No active subscription plans are published yet."}
+              </p>
+              <Button variant="outline" onClick={() => window.location.reload()}>Retry</Button>
+            </div>
+          ) : (
           <div className="flex flex-col md:flex-row items-center justify-center gap-6 md:gap-0 min-h-[600px]">
-            {plans.map((p, i) => (
+            {plans.map((p) => (
               <motion.div
-                key={i}
+                key={p.id}
                 whileHover={{ scale: p.highlighted ? 1.05 : 1.02, zIndex: 30, transition: { duration: 0.3 } }}
                 className={`relative w-full max-w-[350px] transition-all duration-500 flex flex-col ${
                   p.highlighted ? "z-20 h-[560px] md:-mx-4 shadow-[0_0_50px_rgba(59,130,246,0.25)]" : "z-10 h-[500px] opacity-95"
@@ -326,8 +370,12 @@ const SaasLanding = () => {
                       {p.name.toUpperCase()} PLAN
                     </Badge>
                     <div className="flex items-baseline gap-1">
-                      <span className="text-5xl font-bold">{p.price}</span>
-                      <span className={`text-sm font-medium ${p.highlighted ? "text-white/70" : "text-primary/70"}`}>{p.period}</span>
+                      <span className="text-5xl font-bold">
+                        {p.priceMonthly <= 0 ? "Free" : formatPkr(p.priceMonthly)}
+                      </span>
+                      {p.priceMonthly > 0 && (
+                        <span className={`text-sm font-medium ${p.highlighted ? "text-white/70" : "text-primary/70"}`}>{p.period}</span>
+                      )}
                     </div>
                     <p className={`text-xs mt-3 italic leading-relaxed ${p.highlighted ? "text-white/60" : "text-primary/60"}`}>
                       Best for {p.name === "Pro" ? "growing teams" : p.name === "Basic" ? "individuals" : "large enterprises"}.
@@ -343,15 +391,19 @@ const SaasLanding = () => {
                       </div>
                     ))}
                   </div>
-                  <Button onClick={() => goToPayment(p)} className={`w-full h-12 rounded-2xl text-sm font-bold transition-all duration-300 ${
+                  <Button
+                    disabled={!p.isActive}
+                    onClick={() => void goToPayment(p)}
+                    className={`w-full h-12 rounded-2xl text-sm font-bold transition-all duration-300 ${
                     p.highlighted ? "bg-white text-primary hover:bg-white/90 shadow-xl" : "bg-primary text-white hover:bg-primary/90 shadow-lg shadow-primary/20"
                   }`}>
-                    Click here to get started! <ArrowRight className="ml-2 h-4 w-4" />
+                    {!p.isActive ? "Unavailable" : <>Get started <ArrowRight className="ml-2 h-4 w-4" /></>}
                   </Button>
                 </div>
               </motion.div>
             ))}
           </div>
+          )}
         </div>
       </section>
 

@@ -2,13 +2,17 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Monitor, PartyPopper, ArrowRight, Sparkles,
-  CheckCircle2, Activity, CalendarCheck, Users, Layers
+  CheckCircle2, Activity, CalendarCheck, Users, Layers, Crown
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/lib/supabase";
 import DashboardHeader from "@/components/DashboardHeader";
 import heroBg from "@/assets/hero-events.jpg";
+import { fetchBillingStatus, type BillingStatus } from "@/lib/billingApi";
+import { loadCurrentUserPlan } from "@/lib/planAccess";
+import { displayNameForPlanCode, formatPkr } from "@/lib/plans";
+import type { UserPlanSnapshot } from "@/lib/entitlements";
 
 const organizerTips = [
   "Tip: Switch to Calendar view to see your upcoming event timeline.",
@@ -167,6 +171,8 @@ const Landing = () => {
   const [eventTypeDist, setEventTypeDist] = useState<{ type: string; count: number }[]>([]);
   const [loading, setLoading] = useState(true);
   const [userName, setUserName] = useState("");
+  const [billing, setBilling] = useState<BillingStatus | null>(null);
+  const [planSnap, setPlanSnap] = useState<UserPlanSnapshot | null>(null);
 
   const fetchStats = async () => {
     try {
@@ -210,6 +216,10 @@ const Landing = () => {
 
     setRandomTip(organizerTips[Math.floor(Math.random() * organizerTips.length)]);
     fetchStats();
+    void fetchBillingStatus().then((res) => {
+      if (res.status) setBilling(res.status);
+    });
+    void loadCurrentUserPlan().then(setPlanSnap);
 
     return () => { localStorage.removeItem("authType"); };
   }, []);
@@ -305,14 +315,48 @@ const Landing = () => {
             )}
           </div>
 
-          <div className="group flex gap-5 items-center p-6 rounded-[2rem] bg-white/5 border border-white/10 hover:border-secondary/40 backdrop-blur-xl transition-all shadow-xl animate-in fade-in-0 slide-in-from-bottom-4 duration-700 delay-100">
-            <div className="bg-secondary/10 p-4 rounded-2xl text-secondary group-hover:rotate-12 transition-transform">
-              <Sparkles className="h-6 w-6" />
+          <div className="group flex flex-col gap-3 p-6 rounded-[2rem] bg-white/5 border border-white/10 hover:border-secondary/40 backdrop-blur-xl transition-all shadow-xl animate-in fade-in-0 slide-in-from-bottom-4 duration-700 delay-100">
+            <div className="flex items-center gap-2 mb-1">
+              <div className="bg-secondary/10 p-2 rounded-xl">
+                <Crown className="h-4 w-4 text-secondary" />
+              </div>
+              <p className="text-xs font-black text-white uppercase tracking-wider">Subscription</p>
             </div>
-            <div>
-              <p className="text-sm font-bold text-white uppercase tracking-wider">Smart Features</p>
-              <p className="text-[11px] text-gray-400 font-medium mt-1">New tools and enhancements are on the way!</p>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge className="bg-primary/20 text-primary border-none">
+                {displayNameForPlanCode(billing?.planCode || planSnap?.planCode || "free")}
+              </Badge>
+              <span className="text-[11px] text-gray-400 capitalize">
+                {billing?.isLifetime
+                  ? "Lifetime"
+                  : billing?.status || planSnap?.subscriptionStatus || "No active plan"}
+              </span>
+              {billing?.isSandbox && (
+                <Badge className="bg-amber-500/20 text-amber-200 border-none text-[10px]">Sandbox</Badge>
+              )}
+              {billing?.isDemo && (
+                <Badge className="bg-fuchsia-500/20 text-fuchsia-200 border-none text-[10px]">FYP Demo</Badge>
+              )}
             </div>
+            <p className="text-[11px] text-gray-400">
+              {billing?.isLifetime
+                ? "No renewal required"
+                : billing?.currentPeriodEnd
+                  ? `Period ends ${new Date(billing.currentPeriodEnd).toLocaleDateString()}`
+                  : billing?.billedPriceMonthly != null && billing.billedPriceMonthly > 0
+                    ? `${formatPkr(billing.billedPriceMonthly)}/month`
+                    : planSnap?.limits?.events_per_month != null
+                      ? `${planSnap.limits.events_per_month} event(s)/month limit`
+                      : "Manage billing and upgrades"}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-fit mt-1 border-white/20"
+              onClick={() => navigate("/payment")}
+            >
+              {billing?.status === "active" && !billing.isDemo ? "Manage / Upgrade" : "Choose plan"}
+            </Button>
           </div>
 
           <div className="group flex gap-5 items-center p-6 rounded-[2rem] bg-white/5 border border-white/10 hover:border-green-500/40 backdrop-blur-xl transition-all shadow-xl animate-in fade-in-0 slide-in-from-bottom-4 duration-700 delay-200">

@@ -1,0 +1,3 @@
+-- SUPERSEDED — DO NOT APPLY
+-- Use the ordered files in this folder instead (see README.md).
+-- Kept only so old links do not break; content moved to 001–005 split migrations.

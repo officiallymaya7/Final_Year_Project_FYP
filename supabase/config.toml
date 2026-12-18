@@ -42,3 +42,40 @@ entrypoint = "./functions/admin-list/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/admin-list/*.html" ]
+
+[functions.admin-account]
+enabled = true
+verify_jwt = false
+import_map = "./functions/admin-account/deno.json"
+entrypoint = "./functions/admin-account/index.ts"
+
+[functions.admin-billing]
+enabled = true
+verify_jwt = false
+import_map = "./functions/admin-billing/deno.json"
+entrypoint = "./functions/admin-billing/index.ts"
+
+[functions.create-payment]
+enabled = true
+verify_jwt = false
+import_map = "./functions/create-payment/deno.json"
+entrypoint = "./functions/create-payment/index.ts"
+
+[functions.activate-basic]
+enabled = true
+verify_jwt = false
+import_map = "./functions/activate-basic/deno.json"
+entrypoint = "./functions/activate-basic/index.ts"
+
+[functions.safepay-webhook]
+enabled = true
+verify_jwt = false
+import_map = "./functions/safepay-webhook/deno.json"
+entrypoint = "./functions/safepay-webhook/index.ts"
+
+[functions.billing]
+enabled = true
+verify_jwt = false
+import_map = "./functions/billing/deno.json"
+entrypoint = "./functions/billing/index.ts"
+
