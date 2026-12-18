@@ -17,9 +17,73 @@ import {
   Plus,
 } from "lucide-react";
 import { getTemplateById, type DesignCategory } from "@/design/designTemplate";
+import {
+  fitPreviewScale,
+  isFullBleedBackgroundRect,
+  isHexColor,
+  normalizeHex,
+} from "@/lib/designEditorGuards";
 import { supabase } from "@/lib/supabase";
 import MyElementsPanel from "@/components/MyElementsPanel";
 
+const BG_PRESETS = [
+  "#ffffff",
+  "#f8fafc",
+  "#0f172a",
+  "#111827",
+  "#1e1b4b",
+  "#0c4a6e",
+  "#14532d",
+  "#7f1d1d",
+  "#431407",
+  "#fdf2f8",
+  "#fff7ed",
+  "#F9BB1E",
+  "#6d28d9",
+  "#0284c7",
+];
+
+const ELEMENT_PRESETS = [
+  "#ffffff",
+  "#000000",
+  "#F9BB1E",
+  "#6d28d9",
+  "#2563eb",
+  "#dc2626",
+  "#16a34a",
+  "#ea580c",
+  "#db2777",
+  "#0ea5e9",
+  "#e2e8f0",
+  "#1e293b",
+];
+
+/** Update canvas backgroundColor and any full-bleed background rect layers. */
+function applyCanvasBackground(canvas: fabric.Canvas, color: string) {
+  canvas.backgroundColor = color;
+  const w = canvas.getWidth();
+  const h = canvas.getHeight();
+  for (const obj of canvas.getObjects()) {
+    if (
+      isFullBleedBackgroundRect(
+        {
+          type: obj.type,
+          left: obj.left,
+          top: obj.top,
+          width: obj.width,
+          height: obj.height,
+          scaleX: obj.scaleX,
+          scaleY: obj.scaleY,
+        },
+        w,
+        h
+      )
+    ) {
+      obj.set("fill", color);
+    }
+  }
+  canvas.requestRenderAll();
+}
 
 const DesignEditor = () => {
   const { templateId, designId } = useParams();
@@ -30,10 +94,15 @@ const DesignEditor = () => {
   const canvasElRef = useRef<HTMLCanvasElement | null>(null);
   const fabricRef = useRef<fabric.Canvas | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
 
   const [selected, setSelected] = useState<fabric.Object | null>(null);
   const [textValue, setTextValue] = useState("");
   const [colorValue, setColorValue] = useState("#000000");
+  const [bgColor, setBgColor] = useState("#ffffff");
+  const [bgHexInput, setBgHexInput] = useState("#ffffff");
+  const [elementHexInput, setElementHexInput] = useState("#000000");
+  const [previewScale, setPreviewScale] = useState(1);
   const [saving, setSaving] = useState(false);
   const [loadingSaved, setLoadingSaved] = useState(!!designId);
 
@@ -65,6 +134,8 @@ const DesignEditor = () => {
           background: tpl.json.background,
           json: tpl.json,
         });
+        setBgColor(tpl.json.background);
+        setBgHexInput(tpl.json.background);
         setLoadingSaved(false);
         return;
       }
@@ -85,8 +156,18 @@ const DesignEditor = () => {
 
         const canvasJson = data.canvas_json as {
           background?: string;
+          backgroundColor?: string;
+          width?: number;
+          height?: number;
           objects?: Record<string, unknown>[];
         };
+
+        const bg =
+          (typeof canvasJson?.background === "string" && canvasJson.background) ||
+          (typeof canvasJson?.backgroundColor === "string" && canvasJson.backgroundColor) ||
+          "#ffffff";
+        const width = Number(canvasJson?.width) > 0 ? Number(canvasJson.width) : 800;
+        const height = Number(canvasJson?.height) > 0 ? Number(canvasJson.height) : 1000;
 
         setMeta({
           id: data.template_id,
@@ -94,14 +175,16 @@ const DesignEditor = () => {
           name: data.name,
           category: data.category,
           kind: "Design",
-          width: 800,
-          height: 1000,
-          background: canvasJson?.background || "#ffffff",
+          width,
+          height,
+          background: bg,
           json: {
-            background: canvasJson?.background || "#ffffff",
+            background: bg,
             objects: canvasJson?.objects || [],
           },
         });
+        setBgColor(bg);
+        setBgHexInput(bg);
         setLoadingSaved(false);
       }
     };
@@ -121,18 +204,24 @@ const DesignEditor = () => {
     });
     fabricRef.current = canvas;
 
-    canvas.loadFromJSON(meta.json, () => {
-      canvas.renderAll();
+    void canvas.loadFromJSON(meta.json).then(() => {
+      canvas.backgroundColor = meta.background;
+      canvas.requestRenderAll();
     });
 
     const onSelect = () => {
       const obj = canvas.getActiveObject() || null;
       setSelected(obj);
-      if (obj && obj.type === "textbox") {
+      if (obj && (obj.type === "textbox" || obj.type === "text" || obj.type === "i-text")) {
         setTextValue((obj as fabric.Textbox).text || "");
       }
-      if (obj && (obj as fabric.Object & { fill?: string }).fill) {
-        setColorValue(String((obj as fabric.Object & { fill?: string }).fill));
+      const fill = obj ? (obj as fabric.Object & { fill?: unknown }).fill : null;
+      if (typeof fill === "string" && fill.startsWith("#")) {
+        setColorValue(fill);
+        setElementHexInput(fill);
+      } else if (obj) {
+        setColorValue("#000000");
+        setElementHexInput("#000000");
       }
     };
     canvas.on("selection:created", onSelect);
@@ -144,26 +233,71 @@ const DesignEditor = () => {
       fabricRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meta?.id, meta?.savedRowId]);
+  }, [meta?.id, meta?.savedRowId, meta?.width, meta?.height]);
+
+  // Fit canvas preview into workspace without changing export resolution
+  useEffect(() => {
+    const el = workspaceRef.current;
+    if (!el || !meta) return;
+
+    const update = () => {
+      const pad = 24;
+      const availW = Math.max(el.clientWidth - pad, 80);
+      const availH = Math.max(el.clientHeight - pad, 80);
+      setPreviewScale(fitPreviewScale(meta.width, meta.height, availW, availH));
+    };
+
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener("resize", update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [meta?.width, meta?.height, meta?.id]);
 
   const updateSelectedText = useCallback((value: string) => {
     setTextValue(value);
     const canvas = fabricRef.current;
     const obj = canvas?.getActiveObject();
-    if (obj && obj.type === "textbox") {
+    if (obj && (obj.type === "textbox" || obj.type === "text" || obj.type === "i-text")) {
       (obj as fabric.Textbox).set("text", value);
-      canvas?.renderAll();
+      canvas?.requestRenderAll();
     }
   }, []);
 
   const updateSelectedColor = useCallback((value: string) => {
-    setColorValue(value);
+    const hex = normalizeHex(value);
+    if (!isHexColor(hex)) return;
+    setColorValue(hex);
+    setElementHexInput(hex);
     const canvas = fabricRef.current;
     const obj = canvas?.getActiveObject();
     if (obj) {
-      obj.set("fill", value);
-      canvas?.renderAll();
+      obj.set("fill", hex);
+      canvas?.requestRenderAll();
     }
+  }, []);
+
+  const updateBackground = useCallback((value: string) => {
+    const hex = normalizeHex(value);
+    if (!isHexColor(hex)) return;
+    setBgColor(hex);
+    setBgHexInput(hex);
+    const canvas = fabricRef.current;
+    if (canvas) applyCanvasBackground(canvas, hex);
+    setMeta((prev) =>
+      prev
+        ? {
+            ...prev,
+            background: hex,
+            json: prev.json
+              ? { ...prev.json, background: hex }
+              : { background: hex, objects: [] },
+          }
+        : prev
+    );
   }, []);
 
   const addText = () => {
@@ -179,7 +313,7 @@ const DesignEditor = () => {
     });
     canvas.add(text);
     canvas.setActiveObject(text);
-    canvas.renderAll();
+    canvas.requestRenderAll();
   };
 
   const addImage = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -194,14 +328,13 @@ const DesignEditor = () => {
         img.set({ left: 100, top: 100 });
         canvas.add(img);
         canvas.setActiveObject(img);
-        canvas.renderAll();
+        canvas.requestRenderAll();
       });
     };
     reader.readAsDataURL(file);
     e.target.value = "";
   };
 
-  // Insert an image the user previously saved in "My Elements" for this event
   const insertFromMyElements = (fileUrl: string) => {
     const canvas = fabricRef.current;
     if (!canvas) return;
@@ -210,7 +343,7 @@ const DesignEditor = () => {
       img.set({ left: 100, top: 100 });
       canvas.add(img);
       canvas.setActiveObject(img);
-      canvas.renderAll();
+      canvas.requestRenderAll();
     });
   };
 
@@ -220,7 +353,7 @@ const DesignEditor = () => {
     if (canvas && obj) {
       canvas.remove(obj);
       canvas.discardActiveObject();
-      canvas.renderAll();
+      canvas.requestRenderAll();
       setSelected(null);
     }
   };
@@ -228,6 +361,7 @@ const DesignEditor = () => {
   const downloadPNG = () => {
     const canvas = fabricRef.current;
     if (!canvas || !meta) return;
+    // Export at full canvas resolution (CSS preview scale does not affect this)
     const dataUrl = canvas.toDataURL({ format: "png", quality: 1, multiplier: 2 });
     const link = document.createElement("a");
     link.href = dataUrl;
@@ -241,7 +375,13 @@ const DesignEditor = () => {
     setSaving(true);
     try {
       const { data: userData } = await supabase.auth.getUser();
-      const canvasJson = canvas.toJSON();
+      // Fabric 6: toObject preserves background; store native width/height for reopen
+      const canvasJson = {
+        ...canvas.toObject(),
+        width: meta.width,
+        height: meta.height,
+        background: canvas.backgroundColor || meta.background,
+      };
       const thumbnail = canvas.toDataURL({ format: "png", quality: 0.6, multiplier: 0.3 });
 
       if (meta.savedRowId) {
@@ -303,14 +443,13 @@ const DesignEditor = () => {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background flex flex-col">
       <DashboardHeader />
 
-      {/* White editor workspace */}
-      <div className="bg-white text-slate-900 min-h-[calc(100vh-64px)]">
-        <div className="flex flex-col lg:flex-row gap-6 p-6 max-w-7xl mx-auto">
+      <div className="bg-white text-slate-900 flex-1 min-h-0">
+        <div className="flex flex-col lg:flex-row gap-4 p-4 lg:p-6 max-w-7xl mx-auto h-[calc(100vh-64px)] min-h-0">
           {/* Toolbar */}
-          <aside className="w-full lg:w-72 shrink-0 space-y-6">
+          <aside className="w-full lg:w-72 shrink-0 space-y-5 overflow-y-auto max-h-[42vh] lg:max-h-none pr-1">
             <div>
               <h2 className="font-semibold text-lg text-slate-900">{meta.name}</h2>
               <p className="text-xs text-slate-500 capitalize">
@@ -348,13 +487,63 @@ const DesignEditor = () => {
               </Button>
             </div>
 
+            {/* Canvas background */}
+            <div className="space-y-3 border border-slate-200 rounded-lg p-4 bg-slate-50">
+              <p className="text-sm font-medium text-slate-900">Background Color</p>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="color"
+                  value={isHexColor(bgColor) ? normalizeHex(bgColor) : "#ffffff"}
+                  onChange={(e) => updateBackground(e.target.value)}
+                  className="h-10 w-14 p-1 bg-white cursor-pointer"
+                  aria-label="Background color picker"
+                />
+                <Input
+                  value={bgHexInput}
+                  onChange={(e) => {
+                    setBgHexInput(e.target.value);
+                    if (isHexColor(e.target.value)) updateBackground(e.target.value);
+                  }}
+                  onBlur={() => {
+                    if (isHexColor(bgHexInput)) updateBackground(bgHexInput);
+                    else setBgHexInput(bgColor);
+                  }}
+                  placeholder="#FFFFFF"
+                  className="h-10 font-mono text-sm bg-white uppercase"
+                  aria-label="Background HEX color"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {BG_PRESETS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    title={c}
+                    onClick={() => updateBackground(c)}
+                    className={`h-7 w-7 rounded-md border border-slate-300 shadow-sm transition ring-offset-1 ${
+                      normalizeHex(bgColor).toLowerCase() === c.toLowerCase()
+                        ? "ring-2 ring-violet-600"
+                        : "hover:scale-105"
+                    }`}
+                    style={{ backgroundColor: c }}
+                    aria-label={`Background ${c}`}
+                  />
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Changes the canvas background instantly. Text and other elements stay as they are.
+              </p>
+            </div>
+
             {selected && (
               <div className="space-y-4 border border-slate-200 rounded-lg p-4 bg-slate-50">
                 <p className="text-sm font-medium flex items-center gap-1.5 text-slate-900">
                   <Palette className="w-4 h-4" /> Edit Selected
                 </p>
 
-                {selected.type === "textbox" && (
+                {(selected.type === "textbox" ||
+                  selected.type === "text" ||
+                  selected.type === "i-text") && (
                   <div className="space-y-1.5">
                     <Label className="text-xs text-slate-600">Text</Label>
                     <Textarea
@@ -366,20 +555,55 @@ const DesignEditor = () => {
                   </div>
                 )}
 
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-slate-600">Color</Label>
-                  <Input
-                    type="color"
-                    value={colorValue}
-                    onChange={(e) => updateSelectedColor(e.target.value)}
-                    className="h-10 p-1 bg-white"
-                  />
+                <div className="space-y-2">
+                  <Label className="text-xs text-slate-600">Element Color</Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="color"
+                      value={isHexColor(colorValue) ? normalizeHex(colorValue) : "#000000"}
+                      onChange={(e) => updateSelectedColor(e.target.value)}
+                      className="h-10 w-14 p-1 bg-white cursor-pointer"
+                      aria-label="Element color picker"
+                    />
+                    <Input
+                      value={elementHexInput}
+                      onChange={(e) => {
+                        setElementHexInput(e.target.value);
+                        if (isHexColor(e.target.value)) updateSelectedColor(e.target.value);
+                      }}
+                      onBlur={() => {
+                        if (isHexColor(elementHexInput)) updateSelectedColor(elementHexInput);
+                        else setElementHexInput(colorValue);
+                      }}
+                      placeholder="#000000"
+                      className="h-10 font-mono text-sm bg-white uppercase"
+                      aria-label="Element HEX color"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ELEMENT_PRESETS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        title={c}
+                        onClick={() => updateSelectedColor(c)}
+                        className={`h-7 w-7 rounded-md border border-slate-300 shadow-sm transition ring-offset-1 ${
+                          normalizeHex(colorValue).toLowerCase() === c.toLowerCase()
+                            ? "ring-2 ring-violet-600"
+                            : "hover:scale-105"
+                        }`}
+                        style={{ backgroundColor: c }}
+                        aria-label={`Element color ${c}`}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Move, resize, and rotate with the canvas handles. Color applies to the selected layer only.
+                  </p>
                 </div>
               </div>
             )}
 
-            {/* My Elements: only shows up when this editor was opened with
-               ?event_id=... in the URL (i.e. opened from an event workspace) */}
             {eventId && (
               <MyElementsPanel eventId={eventId} onInsert={insertFromMyElements} />
             )}
@@ -389,13 +613,14 @@ const DesignEditor = () => {
                 <Download className="w-4 h-4" /> Download PNG
               </Button>
               <Button
-                onClick={saveDesign}
-                variant="outline"
-                className="w-full gap-1.5"
+                onClick={() => void saveDesign()}
                 disabled={saving}
+                className="w-full gap-1.5 bg-violet-600 text-white hover:bg-violet-700 hover:text-white active:bg-violet-800 active:text-white focus-visible:text-white disabled:bg-violet-600 disabled:text-white disabled:opacity-80"
               >
-                <Save className="w-4 h-4" />
-                {saving ? "Saving..." : meta.savedRowId ? "Update Saved Design" : "Save to My Designs"}
+                <Save className="w-4 h-4 text-white" />
+                <span className="text-white">
+                  {saving ? "Saving..." : meta.savedRowId ? "Update Saved Design" : "Save to My Designs"}
+                </span>
               </Button>
               <Button
                 onClick={() => navigate("/dashboard/design/my")}
@@ -414,10 +639,28 @@ const DesignEditor = () => {
             </div>
           </aside>
 
-          {/* Canvas */}
-          <div className="flex-1 flex justify-center">
-            <div className="border border-slate-200 rounded-lg shadow-sm overflow-auto bg-slate-50 p-4 max-w-full">
-              <canvas ref={canvasElRef} />
+          {/* Canvas workspace — CSS scale only; export stays full resolution */}
+          <div
+            ref={workspaceRef}
+            className="flex-1 min-w-0 min-h-[320px] overflow-hidden flex items-center justify-center rounded-lg border border-slate-200 bg-slate-100"
+          >
+            <div
+              className="shrink-0 shadow-md rounded-md overflow-hidden border border-slate-200 bg-white"
+              style={{
+                width: meta.width * previewScale,
+                height: meta.height * previewScale,
+              }}
+            >
+              <div
+                style={{
+                  width: meta.width,
+                  height: meta.height,
+                  transform: `scale(${previewScale})`,
+                  transformOrigin: "top left",
+                }}
+              >
+                <canvas ref={canvasElRef} />
+              </div>
             </div>
           </div>
         </div>

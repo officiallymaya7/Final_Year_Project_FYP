@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { StaticCanvas } from "fabric";
 import DashboardHeader from "@/components/DashboardHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Palette } from "lucide-react";
+import { Loader2, Palette } from "lucide-react";
 import {
   designTemplates,
   categoryLabels,
   type DesignCategory,
+  type DesignTemplate,
 } from "@/design/designTemplate";
 
 const categories: (DesignCategory | "all")[] = [
@@ -19,6 +21,76 @@ const categories: (DesignCategory | "all")[] = [
   "birthday",
   "others",
 ];
+
+/** Renders the actual Fabric template JSON as a gallery thumbnail. */
+const TemplateThumb = ({ template }: { template: DesignTemplate }) => {
+  const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSrc("");
+    setFailed(false);
+
+    (async () => {
+      try {
+        const el = document.createElement("canvas");
+        el.width = template.width;
+        el.height = template.height;
+        const sc = new StaticCanvas(el, {
+          width: template.width,
+          height: template.height,
+          backgroundColor: template.json.background || "#ffffff",
+        });
+        await sc.loadFromJSON({
+          version: "6.0.0",
+          background: template.json.background,
+          objects: template.json.objects,
+        });
+        sc.renderAll();
+        // Fit preview: keep aspect, cap pixel size for gallery performance
+        const maxSide = 420;
+        const scale = Math.min(maxSide / template.width, maxSide / template.height, 1);
+        const url = sc.toDataURL({ format: "png", multiplier: Math.max(scale, 0.25) });
+        sc.dispose();
+        if (!cancelled) setSrc(url);
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [template.id, template.width, template.height, template.json]);
+
+  if (failed) {
+    return (
+      <div
+        className="absolute inset-0"
+        style={{ background: template.thumbBg }}
+        aria-hidden
+      />
+    );
+  }
+
+  if (!src) {
+    return (
+      <div className="absolute inset-0 flex items-center justify-center bg-slate-100">
+        <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt=""
+      className="absolute inset-0 h-full w-full object-contain bg-slate-100"
+      loading="lazy"
+    />
+  );
+};
 
 const DesignStudio = () => {
   const navigate = useNavigate();
@@ -48,9 +120,7 @@ const DesignStudio = () => {
     <div className="min-h-screen bg-background">
       <DashboardHeader />
 
-      {/* Creative gradient workspace */}
       <div className="relative min-h-[calc(100vh-64px)] overflow-hidden bg-[#120a26]">
-        {/* Glowing decorative blobs */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -top-40 -left-32 w-[420px] h-[420px] rounded-full bg-indigo-600/40 blur-[110px]" />
           <div className="absolute top-1/3 -right-32 w-[480px] h-[480px] rounded-full bg-fuchsia-600/30 blur-[130px]" />
@@ -115,19 +185,12 @@ const DesignStudio = () => {
                 className="group rounded-xl overflow-hidden bg-white/95 backdrop-blur-sm border border-white/10 hover:shadow-2xl hover:shadow-fuchsia-500/20 hover:-translate-y-1 transition-all duration-300 cursor-pointer"
                 onClick={() => navigate(`/dashboard/design/editor/${tpl.id}`)}
               >
-                <div className="h-44 w-full bg-slate-50 relative flex items-center justify-center">
-                  <div
-                    className="absolute top-0 left-0 right-0 h-1.5"
-                    style={{ background: tpl.thumbBg }}
-                  />
-                  <div
-                    className="w-24 h-32 rounded-md shadow-md border border-slate-200"
-                    style={{ background: tpl.thumbBg }}
-                  />
-                  <span className="absolute bottom-3 right-3 text-[11px] font-medium px-2 py-1 rounded-full bg-white/90 text-slate-600 border border-slate-200">
+                <div className="h-52 w-full bg-slate-50 relative overflow-hidden">
+                  <TemplateThumb template={tpl} />
+                  <span className="absolute bottom-3 right-3 text-[11px] font-medium px-2 py-1 rounded-full bg-white/90 text-slate-600 border border-slate-200 z-10">
                     {tpl.kind}
                   </span>
-                  <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/40 transition-colors flex items-center justify-center">
+                  <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/40 transition-colors flex items-center justify-center z-10">
                     <Button
                       size="sm"
                       className="opacity-0 group-hover:opacity-100 transition-opacity"
