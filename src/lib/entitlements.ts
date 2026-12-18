@@ -4,7 +4,7 @@
  * Never invent paid access client-side.
  */
 
-export type PlanCode = "free" | "pro" | "enterprise";
+export type PlanCode = "free" | "basic" | "pro" | "enterprise";
 
 export type EntitlementFlags = {
   qr_checkin: boolean;
@@ -42,6 +42,31 @@ export const FREE_DEFAULT_LIMITS: PlanLimits = {
   emails_per_month: 20,
 };
 
+/** Full Enterprise feature set for FYP demo accounts (matches seeded enterprise plan). */
+export const ENTERPRISE_ENTITLEMENTS: EntitlementFlags = {
+  qr_checkin: true,
+  ai_content: true,
+  email_automation: true,
+  custom_templates: true,
+  analytics: true,
+};
+
+export const ENTERPRISE_LIMITS: PlanLimits = {
+  events_per_month: null,
+  participants: 5000,
+  emails_per_month: null,
+};
+
+export function enterpriseDemoSnapshot(): UserPlanSnapshot {
+  return {
+    planCode: "enterprise",
+    entitlements: { ...ENTERPRISE_ENTITLEMENTS },
+    limits: { ...ENTERPRISE_LIMITS },
+    subscriptionStatus: "active",
+    source: "subscription",
+  };
+}
+
 export function freePlanSnapshot(): UserPlanSnapshot {
   return {
     planCode: "free",
@@ -65,17 +90,22 @@ export function snapshotFromRpcRow(row: {
   entitlements?: Record<string, unknown> | null;
   limits?: Record<string, unknown> | null;
   subscription_status?: string | null;
+  is_demo?: boolean | null;
 } | null): UserPlanSnapshot {
   if (!row?.plan_code) {
     return { ...freePlanSnapshot(), source: "unavailable" };
   }
 
-  const code = row.plan_code as PlanCode;
+  const rawCode = row.plan_code as PlanCode;
+  const code: PlanCode =
+    rawCode === "basic" || rawCode === "pro" || rawCode === "enterprise" || rawCode === "free"
+      ? rawCode
+      : "free";
   const ent = row.entitlements ?? {};
   const lim = row.limits ?? {};
 
   return {
-    planCode: code === "pro" || code === "enterprise" ? code : "free",
+    planCode: code,
     entitlements: {
       qr_checkin: Boolean(ent.qr_checkin),
       ai_content: Boolean(ent.ai_content),

@@ -1,13 +1,21 @@
-# Proposed migrations (NOT applied)
+# Proposed migrations (NOT auto-applied)
 
-| Order | File | Purpose |
-|------:|------|---------|
-| 1 | `001_admin_rbac_helpers_and_suspension.sql` | `is_super_admin()`, suspension columns, privilege-column trigger |
-| 2 | `002_subscription_plans_and_entitlements.sql` | Free/Pro/Enterprise catalog + entitlements/limits |
-| 3 | `003_subscriptions_and_payments.sql` | Subscriptions, payments, entitlement helper |
-| 4 | `004_admin_audit_logs.sql` | Append-oriented audit log + read policy |
-| 5 | `005_retire_legacy_admins.sql` | Retire `verify_admin_login` / seed admin **after** Auth cutover |
+## Apply this file (primary)
 
-Also see: `SUPER_ADMIN_PROVISIONING.md`, `PRODUCTION_CUTOVER.md`.
+**`APPLY_001_TO_004_PRODUCTION.sql`** — single additive script for production approval.
 
-**Do not run** until a verified backup exists and you approve each file.
+Impact: RBAC helpers, suspension columns, Free/Pro/Enterprise plans, subscriptions, payments, audit logs, suspended-organizer + event-limit triggers. Does **not** drop legacy `admins`.
+
+## Split sources (same content, for review)
+
+| File | Topic |
+|------|--------|
+| `001_admin_rbac_helpers_and_suspension.sql` | RBAC + suspension |
+| `002_subscription_plans_and_entitlements.sql` | Plans |
+| `003_subscriptions_and_payments.sql` | Subs + payments |
+| `004_admin_audit_logs.sql` | Audit |
+| `005_retire_legacy_admins.sql` | **Later only** — after Auth Super Admin verified |
+
+Also: `SUPER_ADMIN_PROVISIONING.md`, `PRODUCTION_CUTOVER.md`.
+
+Superseded: `001_admin_rbac_and_billing.sql` (do not apply).

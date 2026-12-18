@@ -2,7 +2,8 @@ import { createClient, type SupabaseClient, type User } from "https://esm.sh/@su
 
 export const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-sfpy-signature",
 };
 
 export function jsonResponse(body: unknown, status = 200): Response {
@@ -85,6 +86,42 @@ export async function requireSuperAdmin(req: Request): Promise<AdminAuthOk | Adm
     return {
       ok: false,
       response: jsonResponse({ success: false, error: "Forbidden" }, 403),
+    };
+  }
+
+  return { ok: true, user: data.user, supabaseAdmin };
+}
+
+/** Organizer billing: block demo accounts and platform super admins. */
+export function isBillingBlockedUser(user: User): boolean {
+  if (user.app_metadata?.is_demo === true) return true;
+  return user.app_metadata?.role === "super_admin";
+}
+
+export async function requireAuthUser(req: Request): Promise<AdminAuthOk | AdminAuthFail> {
+  const authHeader = req.headers.get("Authorization");
+  if (!authHeader?.startsWith("Bearer ")) {
+    return {
+      ok: false,
+      response: jsonResponse({ success: false, error: "Unauthorized" }, 401),
+    };
+  }
+
+  const jwt = authHeader.slice("Bearer ".length).trim();
+  if (!jwt) {
+    return {
+      ok: false,
+      response: jsonResponse({ success: false, error: "Unauthorized" }, 401),
+    };
+  }
+
+  const supabaseAdmin = createServiceClient();
+  const { data, error } = await supabaseAdmin.auth.getUser(jwt);
+
+  if (error || !data.user) {
+    return {
+      ok: false,
+      response: jsonResponse({ success: false, error: "Unauthorized" }, 401),
     };
   }
 

@@ -9,6 +9,7 @@ import {
   CreditCard,
   UsersRound,
   Activity,
+  TrendingUp,
 } from "lucide-react";
 import DashboardCharts from "@/admin/components/DashboardCharts";
 import StatCard from "@/admin/components/StatCard";
@@ -36,6 +37,10 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     void load();
+    const id = window.setInterval(() => {
+      void load();
+    }, 60_000);
+    return () => window.clearInterval(id);
   }, [load]);
 
   const formatMoney = (value: number | null | undefined) => {
@@ -106,7 +111,7 @@ const AdminDashboard = () => {
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-4">
         <StatCard
           label="Certificates generated"
           value={stats?.certificatesGenerated ?? null}
@@ -127,21 +132,24 @@ const AdminDashboard = () => {
           unavailable={!subsAvailable}
           hint={subsAvailable ? undefined : "Requires approved subscriptions schema"}
         />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
         <StatCard
-          label="MRR / recorded revenue"
-          value={
-            paymentsAvailable || subsAvailable
-              ? `${formatMoney(stats?.mrr) ?? "—"} / ${formatMoney(stats?.totalRevenue) ?? "—"}`
-              : null
-          }
+          label="MRR (excl. demo/sandbox)"
+          value={subsAvailable ? formatMoney(stats?.mrr ?? 0) : null}
+          icon={TrendingUp}
+          loading={isLoading}
+          unavailable={!subsAvailable}
+          hint="Active paid live subscriptions only — FYP demo and sandbox excluded"
+        />
+        <StatCard
+          label="Recorded revenue"
+          value={paymentsAvailable ? formatMoney(stats?.totalRevenue ?? 0) : null}
           icon={Wallet}
           loading={isLoading}
-          unavailable={!subsAvailable && !paymentsAvailable}
-          hint={
-            !subsAvailable && !paymentsAvailable
-              ? "Requires verified payments (no URL success)"
-              : "MRR from active non-demo plans; revenue from verified succeeded payments"
-          }
+          unavailable={!paymentsAvailable}
+          hint="Verified live payments only — demo and sandbox never counted"
         />
       </div>
 

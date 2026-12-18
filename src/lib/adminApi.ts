@@ -142,3 +142,38 @@ export async function setOrganizerAccountStatus(
   }
   return { success: true };
 }
+
+async function invokeBilling<T = unknown>(
+  action: string,
+  body: Record<string, unknown> = {}
+): Promise<{ data: T | null; error: string | null; raw?: Record<string, unknown> }> {
+  const { data, error } = await supabase.functions.invoke("admin-billing", {
+    body: { action, ...body },
+  });
+  if (error) {
+    return { data: null, error: invokeErrorMessage(error, "Billing request failed") };
+  }
+  if (!data?.success) {
+    return { data: null, error: data?.error ?? "Billing request failed", raw: data };
+  }
+  return { data: (data.data ?? data) as T, error: null, raw: data };
+}
+
+export const adminBilling = {
+  listPlans: () => invokeBilling("list_plans"),
+  updatePlan: (id: string, patch: Record<string, unknown>) =>
+    invokeBilling("update_plan", { id, ...patch }),
+  listSubscriptions: (page = 1, pageSize = 20, status = "") =>
+    invokeBilling("list_subscriptions", { page, pageSize, status }),
+  assignSubscription: (userId: string, planCode: string, opts?: { isDemo?: boolean; days?: number }) =>
+    invokeBilling("assign_subscription", {
+      userId,
+      planCode,
+      isDemo: opts?.isDemo === true,
+      days: opts?.days ?? 30,
+    }),
+  cancelSubscription: (id: string) => invokeBilling("cancel_subscription", { id }),
+  listPayments: (page = 1, pageSize = 20) => invokeBilling("list_payments", { page, pageSize }),
+  listAudit: (page = 1, pageSize = 20) => invokeBilling("list_audit", { page, pageSize }),
+  revenueSummary: () => invokeBilling("revenue_summary"),
+};

@@ -18,10 +18,11 @@ Improve the existing FYP into a professional, secure product. Do not rebuild, re
 
 - Use the existing linked Supabase FYP project only. Do not create or switch to another database.
 - Treat that project as **production**, including localhost (`VITE_SUPABASE_*` points at it).
-- No backup exists yet. Do not modify the database until a backup exists **and** the user approves the change.
+- Full database backup is **waived by project-owner approval** (2026-04-16). Work may continue against the existing production Supabase project without a completed dump backup.
 - Never run destructive SQL or CLI: `DROP`, `TRUNCATE`, `DELETE`, reset, `db reset`, `db push` without approval.
 - Never run migrations, schema changes, RLS changes, or direct DB writes without explicit user approval.
 - Before any proposed DB change, present: exact SQL, purpose, impact, risks, and rollback. Wait for approval.
+- Prefer additive changes (`CREATE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`). Do not retire legacy `admins` / `verify_admin_login` until the Supabase Auth Super Admin path is verified.
 
 ## Secrets and environment
 

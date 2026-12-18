@@ -21,7 +21,9 @@ const StatCard = ({ label, value, icon: Icon, loading, unavailable, hint }: Stat
           ) : unavailable || value == null ? (
             <p className="text-lg font-medium text-muted-foreground mt-1">Unavailable</p>
           ) : (
-            <p className="text-2xl font-semibold text-foreground mt-1 truncate">{value}</p>
+            <p className="text-xl sm:text-2xl font-semibold text-foreground mt-1 break-words leading-snug">
+              {value}
+            </p>
           )}
           {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
         </div>

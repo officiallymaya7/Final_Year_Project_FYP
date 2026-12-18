@@ -120,6 +120,30 @@ const Index = () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("User not logged in");
 
+      // Client hint only when an active subscription exists (no silent free-tier downgrade).
+      const { loadCurrentUserPlan } = await import("@/lib/planAccess");
+      const plan = await loadCurrentUserPlan();
+      if (plan.subscriptionStatus === "suspended") {
+        throw new Error("Account suspended");
+      }
+      if (plan.source === "subscription" && plan.limits.events_per_month != null) {
+        const { data: quota } = await supabase
+          .from("event_quota_usage")
+          .select("events_created")
+          .eq("user_id", user.id)
+          .eq(
+            "year_month",
+            `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, "0")}`
+          )
+          .maybeSingle();
+        const used = quota?.events_created ?? 0;
+        if (used >= plan.limits.events_per_month) {
+          throw new Error(
+            `Plan limit reached (${plan.limits.events_per_month} events/month on ${plan.planCode}).`
+          );
+        }
+      }
+
       const { data, error } = await supabase
         .from('events')
         .insert([{

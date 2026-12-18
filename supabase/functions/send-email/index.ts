@@ -20,6 +20,61 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader?.startsWith("Bearer ")) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Unauthorized" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Service role client so we can write email_logs regardless of RLS.
+    const supabase = createClient(
+      Deno.env.get("SUPABASE_URL") ?? "",
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
+    );
+
+    const jwt = authHeader.slice("Bearer ".length).trim();
+    const { data: userData, error: userErr } = await supabase.auth.getUser(jwt);
+    if (userErr || !userData.user) {
+      return new Response(
+        JSON.stringify({ success: false, error: "Unauthorized" }),
+        { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const user = userData.user;
+    const isAdmin =
+      (user.app_metadata?.role === "super_admin" || user.app_metadata?.role === "admin") &&
+      user.app_metadata?.is_demo !== true;
+
+    // Never trust stale JWT is_demo alone — entitlement helper requires active demo sub
+    if (!isAdmin) {
+      const { data: allowed, error: entErr } = await supabase.rpc("user_has_entitlement", {
+        p_flag: "email_automation",
+        p_user_id: user.id,
+      });
+      if (entErr) {
+        const { data: planRows } = await supabase.rpc("get_user_plan_entitlements", {
+          p_user_id: user.id,
+        });
+        const row = Array.isArray(planRows) ? planRows[0] : planRows;
+        const flags = (row?.entitlements ?? {}) as Record<string, boolean>;
+        const isActiveDemo = row?.is_demo === true;
+        if (!isActiveDemo && flags.email_automation !== true) {
+          return new Response(
+            JSON.stringify({ success: false, error: "Upgrade required for email automation." }),
+            { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
+      } else if (allowed !== true) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Upgrade required for email automation." }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
+
     const { recipients, subject, content, eventId } = await req.json() as {
       recipients: Recipient[];
       subject: string;
@@ -34,6 +89,21 @@ Deno.serve(async (req) => {
       );
     }
 
+    if (eventId && !isAdmin) {
+      const { data: eventRow } = await supabase
+        .from("events")
+        .select("id, user_id")
+        .eq("id", eventId)
+        .maybeSingle();
+      // events.user_id is TEXT in production
+      if (!eventRow || String(eventRow.user_id) !== String(user.id)) {
+        return new Response(
+          JSON.stringify({ success: false, error: "Forbidden: event not owned by caller" }),
+          { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
+
     if (!RESEND_API_KEY) {
       return new Response(
         JSON.stringify({ success: false, error: "Email service is not configured (missing RESEND_API_KEY)." }),
@@ -41,11 +111,22 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Service role client so we can write email_logs regardless of RLS.
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
-    );
+    const recipientCount = recipients.filter((r) => r?.email).length;
+    if (recipientCount > 0 && !isAdmin) {
+      // Atomically reserve monthly email quota before any external delivery.
+      const { error: reserveErr } = await supabase.rpc("reserve_email_quota", {
+        p_user_id: user.id,
+        p_count: recipientCount,
+      });
+      if (reserveErr) {
+        const msg = reserveErr.message || "Email quota exceeded";
+        const status = /limit|upgrade|subscription/i.test(msg) ? 403 : 500;
+        return new Response(
+          JSON.stringify({ success: false, error: msg }),
+          { status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+    }
 
     // Preserve line breaks from the plain-text content in the HTML body.
     const toHtml = (text: string) =>

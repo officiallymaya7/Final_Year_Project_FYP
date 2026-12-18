@@ -8,7 +8,9 @@ import { Eye, EyeOff, ArrowLeft, Mail } from "lucide-react";
 import creovatorLogo from "@/assets/creovator-logo.png";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
-import { postLoginPath } from "@/lib/roles";
+import { isAccountSuspended, isSuperAdmin, isDemoAccount } from "@/lib/roles";
+import { navigateAfterAuth } from "@/lib/onboarding";
+import { resolveSelectedPlanCode, saveSelectedPlan } from "@/lib/planSelection";
 
 /** Login unless the URL explicitly asks for signup. Used by /auth and /auth?mode=signup. */
 export const isLoginFromSearch = (searchParams: URLSearchParams) =>
@@ -43,17 +45,34 @@ const Auth = () => {
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // If already signed in, send the user to their authorized dashboard.
+  // Persist plan from ?plan= across auth / OTP
+  useEffect(() => {
+    const code = resolveSelectedPlanCode({ searchParams });
+    if (code) saveSelectedPlan(code);
+  }, [searchParams]);
+
+  // If already signed in, send the user to their authorized destination.
   useEffect(() => {
     let mounted = true;
-    void supabase.auth.getSession().then(({ data }) => {
+    void supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted || !data.session?.user) return;
-      navigate(postLoginPath(data.session.user), { replace: true });
+      const user = data.session.user;
+      if (isAccountSuspended(user)) {
+        navigate("/auth?suspended=1", { replace: true });
+        return;
+      }
+      if (isSuperAdmin(user) || isDemoAccount(user)) {
+        const path = await navigateAfterAuth(user, searchParams);
+        navigate(path, { replace: true });
+        return;
+      }
+      const path = await navigateAfterAuth(user, searchParams);
+      navigate(path, { replace: true });
     });
     return () => {
       mounted = false;
     };
-  }, [navigate]);
+  }, [navigate, searchParams]);
 
   const update = (field: string, value: string) => {
     setForm((f) => ({ ...f, [field]: value }));
@@ -176,7 +195,13 @@ const Auth = () => {
     } else {
       toast({ title: "Email Verified! ✅", description: "Account created successfully." });
       const { data: sessionData } = await supabase.auth.getSession();
-      navigate(postLoginPath(sessionData.session?.user), { replace: true });
+      const user = sessionData.session?.user;
+      if (!user) {
+        navigate("/payment", { replace: true });
+        return;
+      }
+      const path = await navigateAfterAuth(user, searchParams);
+      navigate(path, { replace: true });
     }
   };
 
@@ -212,8 +237,7 @@ const Auth = () => {
       if (error) {
         toast({ variant: "destructive", title: "Login Failed", description: error.message });
       } else {
-        const path = postLoginPath(data.user);
-        if (path.includes("suspended")) {
+        if (isAccountSuspended(data.user)) {
           await supabase.auth.signOut();
           toast({
             variant: "destructive",
@@ -223,16 +247,22 @@ const Auth = () => {
           return;
         }
         toast({ title: "Welcome back!", description: "Logging you in..." });
+        const path = await navigateAfterAuth(data.user, searchParams);
         navigate(path, { replace: true });
       }
     }
   };
 
   const toggle = () => {
+    const plan = searchParams.get("plan");
     if (isLogin) {
-      setSearchParams({ mode: "signup" }, { replace: true });
+      const next: Record<string, string> = { mode: "signup" };
+      if (plan) next.plan = plan;
+      setSearchParams(next, { replace: true });
     } else {
-      setSearchParams({}, { replace: true });
+      const next: Record<string, string> = {};
+      if (plan) next.plan = plan;
+      setSearchParams(next, { replace: true });
     }
     setErrors({});
     setForm({ name: "", email: "", password: "", confirmPassword: "" });

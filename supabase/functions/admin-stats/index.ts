@@ -47,18 +47,29 @@ Deno.serve(async (req) => {
     let mrr: number | null = null;
     let totalRevenue: number | null = null;
 
-    const subsProbe = await supabaseAdmin
+    let subsProbe = await supabaseAdmin
       .from("subscriptions")
-      .select("id, plan_id, is_demo, status")
-      .eq("status", "active")
-      .eq("is_demo", false);
+      .select("id, plan_id, is_demo, is_sandbox, status")
+      .eq("status", "active");
+    if (subsProbe.error) {
+      subsProbe = await supabaseAdmin
+        .from("subscriptions")
+        .select("id, plan_id, is_demo, status")
+        .eq("status", "active");
+    }
     if (!subsProbe.error) {
       availability.subscriptions = true;
       const activeRows = subsProbe.data ?? [];
       activeSubscriptions = activeRows.length;
 
-      // MRR = sum of plan.price_monthly for active non-demo subscriptions
-      const planIds = [...new Set(activeRows.map((r) => r.plan_id).filter(Boolean))];
+      // MRR excludes demo (FYP) and sandbox — never count test charges as real revenue
+      const paidRows = activeRows.filter((r) => {
+        const row = r as { is_demo?: boolean; is_sandbox?: boolean };
+        if (row.is_demo === true) return false;
+        if (row.is_sandbox === true) return false;
+        return true;
+      });
+      const planIds = [...new Set(paidRows.map((r) => r.plan_id).filter(Boolean))];
       if (planIds.length > 0) {
         const { data: plans, error: plansErr } = await supabaseAdmin
           .from("subscription_plans")
@@ -66,25 +77,53 @@ Deno.serve(async (req) => {
           .in("id", planIds);
         if (!plansErr && plans) {
           const priceById = new Map(plans.map((p) => [p.id, Number(p.price_monthly) || 0]));
-          mrr = activeRows.reduce((sum, row) => sum + (priceById.get(row.plan_id) ?? 0), 0);
+          mrr = paidRows.reduce((sum, row) => sum + (priceById.get(row.plan_id) ?? 0), 0);
         }
       } else {
         mrr = 0;
       }
     }
 
-    const paymentsProbe = await supabaseAdmin
+    let paymentsProbe = await supabaseAdmin
       .from("payments")
-      .select("amount")
+      .select("amount, is_demo, is_sandbox, raw_payload")
       .eq("status", "succeeded")
       .eq("is_demo", false)
+      .eq("is_sandbox", false)
       .not("verified_at", "is", null);
+    if (paymentsProbe.error) {
+      // Degraded path: still exclude sandbox via column or raw_payload when possible
+      paymentsProbe = await supabaseAdmin
+        .from("payments")
+        .select("amount, is_demo, is_sandbox, raw_payload")
+        .eq("status", "succeeded")
+        .eq("is_demo", false)
+        .not("verified_at", "is", null);
+      if (paymentsProbe.error) {
+        paymentsProbe = await supabaseAdmin
+          .from("payments")
+          .select("amount, is_demo, raw_payload")
+          .eq("status", "succeeded")
+          .eq("is_demo", false)
+          .not("verified_at", "is", null);
+      }
+    }
     if (!paymentsProbe.error) {
       availability.payments = true;
-      totalRevenue = (paymentsProbe.data ?? []).reduce(
-        (sum, row) => sum + (Number(row.amount) || 0),
-        0
-      );
+      totalRevenue = (paymentsProbe.data ?? [])
+        .filter((row) => {
+          const r = row as {
+            is_demo?: boolean;
+            is_sandbox?: boolean;
+            raw_payload?: { is_sandbox?: boolean; environment?: string } | null;
+          };
+          if (r.is_demo === true) return false;
+          if (r.is_sandbox === true) return false;
+          if (r.raw_payload?.is_sandbox === true) return false;
+          if (r.raw_payload?.environment === "sandbox") return false;
+          return true;
+        })
+        .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
     }
 
     // Recent platform activity from real tables only (no fabricated events)

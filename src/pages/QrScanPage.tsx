@@ -32,6 +32,9 @@ import {
 import { Html5Qrcode } from "html5-qrcode";
 import { supabase } from "../lib/supabase";
 import { toast } from "sonner";
+import FeatureGate from "@/components/FeatureGate";
+import { loadCurrentUserPlan } from "@/lib/planAccess";
+import type { UserPlanSnapshot } from "@/lib/entitlements";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface QrPayload {
@@ -71,6 +74,8 @@ const parseQrPayload = (raw: string): QrPayload | null => {
 const QrScanPage = () => {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const [plan, setPlan] = useState<UserPlanSnapshot | null>(null);
+  const [planLoading, setPlanLoading] = useState(true);
 
   // Allow pre-filling from URL: /qr-scan?payload=<encoded>&event_id=<id>
   const urlPayload = params.get("payload") || "";
@@ -83,6 +88,13 @@ const QrScanPage = () => {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+
+  useEffect(() => {
+    void loadCurrentUserPlan().then((snap) => {
+      setPlan(snap);
+      setPlanLoading(false);
+    });
+  }, []);
 
   // Auto-process if payload came in via URL
   useEffect(() => {
@@ -243,6 +255,12 @@ const QrScanPage = () => {
   };
 
   return (
+    <FeatureGate
+      snapshot={plan}
+      loading={planLoading}
+      flag="qr_checkin"
+      featureLabel="QR check-in"
+    >
     <div className="min-h-screen bg-background flex flex-col">
       {/* Top bar */}
       <div className="flex items-center justify-between px-6 py-3 border-b border-border bg-card">
@@ -366,6 +384,7 @@ const QrScanPage = () => {
         )}
       </div>
     </div>
+    </FeatureGate>
   );
 };
 

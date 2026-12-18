@@ -8,6 +8,9 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 import { useChatHistory } from "@/context/ChatHistoryContext";
 import DashboardHeader from "@/components/DashboardHeader";
+import FeatureGate from "@/components/FeatureGate";
+import { loadCurrentUserPlan } from "@/lib/planAccess";
+import type { UserPlanSnapshot } from "@/lib/entitlements";
 
 const CONTENT_TYPES = [
   "Invitation Email",
@@ -23,6 +26,8 @@ const ContentGeneration = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [plan, setPlan] = useState<UserPlanSnapshot | null>(null);
+  const [planLoading, setPlanLoading] = useState(true);
 
   const {
     sessions,
@@ -37,6 +42,13 @@ const ContentGeneration = () => {
   const [contentType, setContentType] = useState(CONTENT_TYPES[0]);
   const [prompt, setPrompt] = useState("");
   const [generating, setGenerating] = useState(false);
+
+  useEffect(() => {
+    void loadCurrentUserPlan().then((snap) => {
+      setPlan(snap);
+      setPlanLoading(false);
+    });
+  }, []);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId);
 
@@ -100,6 +112,12 @@ const ContentGeneration = () => {
   }
 
   return (
+    <FeatureGate
+      snapshot={plan}
+      loading={planLoading}
+      flag="ai_content"
+      featureLabel="AI content generation"
+    >
     <div className="min-h-screen bg-background flex flex-col">
       <DashboardHeader />
 
@@ -275,6 +293,7 @@ const ContentGeneration = () => {
         </main>
       </div>
     </div>
+    </FeatureGate>
   );
 };
 
