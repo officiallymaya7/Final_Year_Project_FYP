@@ -149,7 +149,7 @@ export const generateCertificatesForList = async ({
     const path = `${eventId}/${listName}/${p.id}.png`;
     const fileUrl = await uploadCertificate(blob, path);
 
-    await supabase.from("certificates").upsert(
+    const { data: certRow } = await supabase.from("certificates").upsert(
       {
         event_id: eventId,
         participant_id: p.id,
@@ -160,9 +160,34 @@ export const generateCertificatesForList = async ({
         updated_at: new Date().toISOString(),
       },
       { onConflict: "participant_id" }
-    );
+    ).select("id").maybeSingle();
 
-    results.push({ participantId: p.id, participantName: p.name, fileUrl });
+    // Server-side eligibility + duplicate issuance ledger (migration 007).
+    const { data: issued, error: issueErr } = await supabase.functions.invoke("issue-certificate", {
+      body: {
+        eventId,
+        participantId: p.id,
+        fileUrl,
+        certificateId: certRow?.id ?? null,
+      },
+    });
+    if (issueErr || !issued?.success) {
+      throw new Error(
+        issued?.error ||
+          issueErr?.message ||
+          `Certificate blocked for ${p.name} (attendance eligibility / issuance ledger).`
+      );
+    }
+    if (issued.alreadyIssued) {
+      // Keep existing issuance; still include in download results for organizer UX.
+      results.push({
+        participantId: p.id,
+        participantName: p.name,
+        fileUrl: issued.fileUrl || fileUrl,
+      });
+    } else {
+      results.push({ participantId: p.id, participantName: p.name, fileUrl });
+    }
     onProgress?.(i + 1, participants.length);
   }
 

@@ -285,7 +285,11 @@ const ParticipantTable = ({ title, event_id, day_number, participants, onUpdate,
     try {
       const fullPhone = form.phone ? `${countryCode} ${form.phone}` : undefined;
       const insertData: any = {
-        event_id, day_number, list_name: title, name: form.name.trim(),
+        event_id,
+        day_number,
+        list_name: title,
+        category: title,
+        name: form.name.trim(),
       };
       if (form.email.trim()) insertData.email = form.email.trim();
       if (fullPhone) insertData.phone = fullPhone;
@@ -369,7 +373,13 @@ const ParticipantTable = ({ title, event_id, day_number, participants, onUpdate,
           if (phone && !/^\d{7,15}$/.test(phone.replace(/\D/g, "")))
             errors.push(`Row ${index + 1}: Invalid Phone`);
 
-          const row: any = { event_id, day_number, list_name: title, name };
+          const row: any = {
+            event_id,
+            day_number,
+            list_name: title,
+            category: title,
+            name,
+          };
           if (email) row.email = email;
           if (phone) row.phone = phone;
           toInsert.push(row);

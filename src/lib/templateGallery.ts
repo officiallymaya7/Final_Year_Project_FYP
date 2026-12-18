@@ -19,7 +19,11 @@ const addQr = async (
   canvas: StaticCanvas,
   opts: { left: number; top: number; size: number; dynamic?: boolean }
 ) => {
-  const dataUrl = await QRCode.toDataURL("creavator:preview:event", { margin: 1, width: 300 });
+  // Design-time placeholder only — real exports issue opaque tokens via manage-qr-credentials.
+  const dataUrl = await QRCode.toDataURL(
+    JSON.stringify({ token: "preview-token-not-for-checkin" }),
+    { margin: 1, width: 300 }
+  );
   const img = await FabricImage.fromURL(dataUrl);
   img.scaleToWidth(opts.size);
   img.set({ left: opts.left, top: opts.top });

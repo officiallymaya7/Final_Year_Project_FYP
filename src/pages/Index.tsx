@@ -1,5 +1,5 @@
 import { toast } from 'sonner';
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import CustomEventForm, { type CustomEventFormData } from "../components/CustomEventForm";
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
@@ -14,6 +14,8 @@ import ParticipantManagement from "../components/ParticipantManagement";
 import { cn } from "../lib/utils";
 
 type View = "overview" | "participants";
+
+const EVENT_TYPES: EventType[] = ["tech", "wedding", "party", "birthday", "others"];
 
 // ✅ Delete Confirmation Modal
 const DeleteConfirmModal = ({
@@ -69,15 +71,37 @@ const DeleteConfirmModal = ({
 const Index = () => {
   const [events, setEvents] = useState<any[]>([]);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [totalParticipants, setTotalParticipants] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [view, setView] = useState<View>("overview");
-  const [activeType, setActiveType] = useState<EventType>("tech");
-  const [showCreate, setShowCreate] = useState(false);
-  const [showCustomCreate, setShowCustomCreate] = useState(false);
+  const typeFromUrl = searchParams.get("type");
+  const initialType =
+    typeFromUrl && EVENT_TYPES.includes(typeFromUrl as EventType)
+      ? (typeFromUrl as EventType)
+      : "tech";
+  const [activeType, setActiveType] = useState<EventType>(initialType);
+  const [showCreate, setShowCreate] = useState(Boolean(typeFromUrl));
+  const [showCustomCreate, setShowCustomCreate] = useState(
+    Boolean(typeFromUrl && typeFromUrl !== "tech")
+  );
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const t = searchParams.get("type");
+    if (t && EVENT_TYPES.includes(t as EventType)) {
+      setActiveType(t as EventType);
+      if (t === "tech") {
+        setShowCreate(true);
+        setShowCustomCreate(false);
+      } else {
+        setShowCustomCreate(true);
+        setShowCreate(false);
+      }
+    }
+  }, [searchParams]);
 
   const fetchData = async () => {
     setIsLoading(true);

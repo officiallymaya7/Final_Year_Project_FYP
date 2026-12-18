@@ -22,6 +22,12 @@ interface ChatHistoryContextType {
   createNewSession: () => Promise<void>;
   addMessage: (sessionId: string, role: "user" | "ai", content: string, contentType?: string) => Promise<void>;
   updateSessionTitle: (sessionId: string, title: string) => Promise<void>;
+  deleteSession: (sessionId: string) => Promise<boolean>;
+  replaceLastAiMessage: (
+    sessionId: string,
+    content: string,
+    contentType?: string
+  ) => Promise<void>;
 }
 
 const ChatHistoryContext = createContext<ChatHistoryContextType | undefined>(undefined);
@@ -128,9 +134,67 @@ export const ChatHistoryProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const updateSessionTitle = async (sessionId: string, title: string) => {
-    await supabase.from("chat_sessions").update({ title }).eq("id", sessionId);
+    const trimmed = title.trim().slice(0, 80) || "New Chat";
+    await supabase.from("chat_sessions").update({ title: trimmed }).eq("id", sessionId);
     setSessions((prev) =>
-      prev.map((s) => (s.id === sessionId ? { ...s, title } : s))
+      prev.map((s) => (s.id === sessionId ? { ...s, title: trimmed } : s))
+    );
+  };
+
+  const deleteSession = async (sessionId: string) => {
+    // Delete messages first when no ON DELETE CASCADE is guaranteed.
+    await supabase.from("chat_messages").delete().eq("session_id", sessionId);
+    const { error } = await supabase.from("chat_sessions").delete().eq("id", sessionId);
+    if (error) return false;
+
+    let nextActive = "";
+    setSessions((prev) => {
+      const remaining = prev.filter((s) => s.id !== sessionId);
+      nextActive = remaining[0]?.id || "";
+      return remaining;
+    });
+
+    if (activeSessionId === sessionId) {
+      if (nextActive) {
+        setActiveSessionId(nextActive);
+      } else {
+        await createNewSession();
+      }
+    }
+    return true;
+  };
+
+  const replaceLastAiMessage = async (
+    sessionId: string,
+    content: string,
+    contentType?: string
+  ) => {
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session) return;
+    const lastAi = [...session.messages].reverse().find((m) => m.role === "ai");
+    if (!lastAi) {
+      await addMessage(sessionId, "ai", content, contentType);
+      return;
+    }
+
+    await supabase
+      .from("chat_messages")
+      .update({ content, content_type: contentType ?? lastAi.contentType ?? null })
+      .eq("id", lastAi.id);
+
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === sessionId
+          ? {
+              ...s,
+              messages: s.messages.map((m) =>
+                m.id === lastAi.id
+                  ? { ...m, content, contentType: contentType ?? m.contentType }
+                  : m
+              ),
+            }
+          : s
+      )
     );
   };
 
@@ -144,6 +208,8 @@ export const ChatHistoryProvider = ({ children }: { children: ReactNode }) => {
         createNewSession,
         addMessage,
         updateSessionTitle,
+        deleteSession,
+        replaceLastAiMessage,
       }}
     >
       {children}

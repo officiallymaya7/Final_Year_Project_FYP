@@ -23,11 +23,14 @@ import { supabase } from "../lib/supabase";
 import { certificateTemplates, type CertificateTemplate } from "../lib/certificateTemplates";
 import { generateCertificatesForList, type GenerateResult } from "../lib/certificateGenerator";
 import { toast } from "sonner";
+import { fetchBrandKit, type EventBrandKit } from "@/lib/eventBrandKit";
+import { brandColors } from "@/lib/applyEventBranding";
 
 interface ParticipantLite {
   id: string;
   name: string;
   category?: string;
+  eligible?: boolean;
 }
 
 const FIELD_OPTIONS = [
@@ -104,6 +107,8 @@ const CertificateEditor = ({
   const [isGenerating, setIsGenerating] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [rightTab, setRightTab] = useState<"style" | "participants">("style");
+  const eligibleParticipants = participants.filter((p) => p.eligible !== false);
+  const ineligibleCount = participants.length - eligibleParticipants.length;
 
   const computeZoom = (w: number, h: number) => {
     const availW = (wrapperRef.current?.clientWidth || window.innerWidth - 360) - 64;
@@ -239,10 +244,11 @@ const CertificateEditor = ({
   const addQr = async () => {
     const canvas = fabricRef.current;
     if (!canvas) return;
-    const dataUrl = await QRCode.toDataURL(participants[0]?.id || "sample", {
-      margin: 1,
-      width: 300,
-    });
+    // Editor placeholder only; certificate export strips qr_id. ID card exports issue opaque tokens.
+    const dataUrl = await QRCode.toDataURL(
+      JSON.stringify({ token: "preview-token-not-for-checkin" }),
+      { margin: 1, width: 300 }
+    );
     const img = await FabricImage.fromURL(dataUrl);
     img.scaleToWidth(120);
     img.set({ left: 60, top: 60 });
@@ -290,8 +296,12 @@ const CertificateEditor = ({
   };
 
   const handleGenerate = async () => {
+    if (eligibleParticipants.length === 0) {
+      toast.error("No eligible participants. Certificates require verified attendance.");
+      return;
+    }
     setIsGenerating(true);
-    setProgress({ done: 0, total: participants.length });
+    setProgress({ done: 0, total: eligibleParticipants.length });
     try {
       // Serialize any decorative elements / dynamic fields the user added on top
       // of the template. The background image is flagged excludeFromExport, so this
@@ -305,7 +315,7 @@ const CertificateEditor = ({
       }
       const res = await generateCertificatesForList({
         template,
-        participants,
+        participants: eligibleParticipants,
         eventId,
         eventName,
         listName,
@@ -316,7 +326,10 @@ const CertificateEditor = ({
         fabricCanvasWidth: template.width,
         fabricCanvasHeight: template.height,
       });
-      toast.success(`${res.length} certificates generated!`);
+      toast.success(
+        `${res.length} certificate${res.length !== 1 ? "s" : ""} generated for eligible attendees` +
+          (ineligibleCount > 0 ? ` (${ineligibleCount} skipped — no attendance)` : "")
+      );
       onDone(res);
     } catch (err: any) {
       toast.error("Generation failed: " + err.message);
@@ -518,7 +531,7 @@ const CertificateEditor = ({
               <div className="border-t border-border pt-4">
                 <button
                   onClick={handleGenerate}
-                  disabled={isGenerating}
+                  disabled={isGenerating || eligibleParticipants.length === 0}
                   className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F9BB1E] text-black text-sm font-semibold hover:bg-[#F9BB1E]/90 transition-colors disabled:opacity-50"
                 >
                   {isGenerating ? (
@@ -528,10 +541,15 @@ const CertificateEditor = ({
                     </>
                   ) : (
                     <>
-                      <Award className="h-4 w-4" /> Generate for All {participants.length}
+                      <Award className="h-4 w-4" /> Generate for {eligibleParticipants.length} eligible
                     </>
                   )}
                 </button>
+                {ineligibleCount > 0 && (
+                  <p className="mt-2 text-[11px] text-muted-foreground text-center">
+                    {ineligibleCount} without attendance will be skipped
+                  </p>
+                )}
                 <button
                   onClick={onBack}
                   className="mt-2 w-full text-xs text-muted-foreground hover:text-foreground text-center py-1"
@@ -543,17 +561,22 @@ const CertificateEditor = ({
           ) : (
             <div className="space-y-2">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
-                {participants.length} participants
+                {eligibleParticipants.length} eligible / {participants.length} registered
               </p>
               {participants.map((p) => (
                 <div
                   key={p.id}
-                  className="text-sm px-3 py-2 rounded-lg bg-muted/30 border border-border"
+                  className={`text-sm px-3 py-2 rounded-lg border ${
+                    p.eligible === false
+                      ? "bg-muted/20 border-border/40 opacity-60"
+                      : "bg-muted/30 border-border"
+                  }`}
                 >
                   <p className="font-medium truncate">{p.name}</p>
-                  {p.category && (
-                    <p className="text-xs text-muted-foreground truncate">{p.category}</p>
-                  )}
+                  <p className="text-xs text-muted-foreground truncate">
+                    {p.eligible === false ? "Not checked in" : "Eligible (attended)"}
+                    {p.category ? ` · ${p.category}` : ""}
+                  </p>
                 </div>
               ))}
             </div>
@@ -579,15 +602,19 @@ const CertificateResultsScreen = ({
 
   const downloadSingle = async (url: string, name: string) => {
     try {
-      const blob = await (await fetch(url)).blob();
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${name}_certificate.png`;
-      a.click();
-      URL.revokeObjectURL(a.href);
+      const { downloadPng } = await import("@/lib/downloadArtifacts");
+      await downloadPng(url, `${name}_certificate.png`);
     } catch {
-      // fallback: open in new tab
       window.open(url, "_blank");
+    }
+  };
+
+  const downloadSinglePdf = async (url: string, name: string) => {
+    try {
+      const { downloadPngAsPdf } = await import("@/lib/downloadArtifacts");
+      await downloadPngAsPdf(url, `${name}_certificate.pdf`);
+    } catch (err: any) {
+      toast.error(err.message || "PDF failed");
     }
   };
 
@@ -595,22 +622,36 @@ const CertificateResultsScreen = ({
     setIsZipping(true);
     setZipProgress({ done: 0, total: results.length });
     try {
-      const zip = new JSZip();
-      for (let i = 0; i < results.length; i++) {
-        const r = results[i];
-        const blob = await (await fetch(r.fileUrl)).blob();
-        zip.file(`${r.participantName}_certificate.png`, blob);
-        setZipProgress({ done: i + 1, total: results.length });
-      }
-      const content = await zip.generateAsync({ type: "blob" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(content);
-      a.download = `${listName}_certificates.zip`;
-      a.click();
-      URL.revokeObjectURL(a.href);
+      const { downloadManyAsZip } = await import("@/lib/downloadArtifacts");
+      await downloadManyAsZip(
+        results.map((r) => ({
+          dataUrl: r.fileUrl,
+          entryName: `${r.participantName}_certificate.png`,
+        })),
+        `${listName}_certificates.zip`,
+        (done, total) => setZipProgress({ done, total })
+      );
       toast.success("ZIP downloaded!");
     } catch (err: any) {
       toast.error("ZIP failed: " + err.message);
+    } finally {
+      setIsZipping(false);
+    }
+  };
+
+  const downloadAllPdf = async () => {
+    setIsZipping(true);
+    setZipProgress({ done: 0, total: results.length });
+    try {
+      const { downloadManyPngsAsPdf } = await import("@/lib/downloadArtifacts");
+      await downloadManyPngsAsPdf(
+        results.map((r) => ({ dataUrl: r.fileUrl })),
+        `${listName}_certificates.pdf`,
+        (done, total) => setZipProgress({ done, total })
+      );
+      toast.success("PDF downloaded!");
+    } catch (err: any) {
+      toast.error("PDF failed: " + err.message);
     } finally {
       setIsZipping(false);
     }
@@ -625,8 +666,16 @@ const CertificateResultsScreen = ({
             {results.length} certificates generated and saved!
           </span>
         </div>
+        <div className="flex gap-2">
         <button
-          onClick={downloadAll}
+          onClick={() => void downloadAllPdf()}
+          disabled={isZipping}
+          className="flex items-center gap-2 px-4 py-2 rounded-xl border border-border text-sm font-semibold hover:bg-muted/50 transition-colors disabled:opacity-50"
+        >
+          PDF pack
+        </button>
+        <button
+          onClick={() => void downloadAll()}
           disabled={isZipping}
           className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F9BB1E] text-black text-sm font-semibold hover:bg-[#F9BB1E]/90 transition-colors disabled:opacity-50"
         >
@@ -636,6 +685,7 @@ const CertificateResultsScreen = ({
             <><Download className="h-4 w-4" /> Download All (ZIP)</>
           )}
         </button>
+        </div>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
         {results.map((r) => (
@@ -646,12 +696,20 @@ const CertificateResultsScreen = ({
               className="w-full rounded-lg border border-border mb-2"
             />
             <p className="text-sm font-medium truncate">{r.participantName}</p>
-            <button
-              onClick={() => downloadSingle(r.fileUrl, r.participantName)}
-              className="mt-2 w-full flex items-center justify-center gap-1 text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted/50 transition-colors"
-            >
-              <Download className="h-3 w-3" /> Download
-            </button>
+            <div className="mt-2 grid grid-cols-2 gap-1.5">
+              <button
+                onClick={() => void downloadSingle(r.fileUrl, r.participantName)}
+                className="flex items-center justify-center gap-1 text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted/50 transition-colors"
+              >
+                <Download className="h-3 w-3" /> PNG
+              </button>
+              <button
+                onClick={() => void downloadSinglePdf(r.fileUrl, r.participantName)}
+                className="flex items-center justify-center gap-1 text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted/50 transition-colors"
+              >
+                PDF
+              </button>
+            </div>
           </div>
         ))}
       </div>
@@ -677,10 +735,13 @@ const CertificateTemplatesPage = () => {
   const [organizerName, setOrganizerName] = useState("");
   const [participants, setParticipants] = useState<ParticipantLite[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [brandKit, setBrandKit] = useState<EventBrandKit | null>(null);
 
   const [selectedTemplate, setSelectedTemplate] = useState<CertificateTemplate | null>(null);
   const [step, setStep] = useState<"gallery" | "editor" | "results">("gallery");
   const [results, setResults] = useState<GenerateResult[]>([]);
+  const eligibleCount = participants.filter((p) => p.eligible !== false).length;
+  const colors = brandColors(brandKit);
 
   useEffect(() => {
     const load = async () => {
@@ -707,14 +768,32 @@ const CertificateTemplatesPage = () => {
           if (profRow?.full_name) setOrganizerName(profRow.full_name);
         }
 
-        const { data: rows, error } = await supabase
-          .from("participants")
-          .select("id, name, category")
-          .eq("event_id", eventId)
-          .eq("list_name", listName)
-          .eq("day_number", dayNumber);
+        const kit = await fetchBrandKit(eventId).catch(() => null);
+        setBrandKit(kit);
+
+        const [{ data: rows, error }, { data: attendanceRows }] = await Promise.all([
+          supabase
+            .from("participants")
+            .select("id, name, category, organization, email")
+            .eq("event_id", eventId)
+            .eq("list_name", listName)
+            .eq("day_number", dayNumber),
+          supabase
+            .from("attendance")
+            .select("participant_id")
+            .eq("event_id", eventId),
+        ]);
         if (error) throw error;
-        setParticipants(rows || []);
+
+        const attended = new Set(
+          (attendanceRows || []).map((a: { participant_id: string }) => String(a.participant_id))
+        );
+        setParticipants(
+          (rows || []).map((p) => ({
+            ...p,
+            eligible: attended.has(String(p.id)),
+          }))
+        );
       } catch (err: any) {
         toast.error("Failed to load: " + err.message);
       } finally {
@@ -750,8 +829,16 @@ const CertificateTemplatesPage = () => {
             <Award className="h-4 w-4" /> Certificates — {listName}
           </h1>
           <p className="text-xs text-muted-foreground">
-            {eventName} · {participants.length} participants
+            {eventName} · {eligibleCount} eligible / {participants.length} registered
           </p>
+          {brandKit && (
+            <div className="flex items-center justify-center gap-1.5 mt-1">
+              <span className="w-2.5 h-2.5 rounded-full" style={{ background: colors.primary }} />
+              <span className="w-2.5 h-2.5 rounded-full" style={{ background: colors.secondary }} />
+              <span className="w-2.5 h-2.5 rounded-full" style={{ background: colors.accent }} />
+              <span className="text-[10px] text-muted-foreground">Event branding loaded</span>
+            </div>
+          )}
         </div>
         <div className="w-20" />
       </div>

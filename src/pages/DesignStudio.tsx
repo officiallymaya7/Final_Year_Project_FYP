@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import DashboardHeader from "@/components/DashboardHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,22 @@ const categories: (DesignCategory | "all")[] = [
 
 const DesignStudio = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [activeCategory, setActiveCategory] = useState<DesignCategory | "all">("all");
+  const [aiCopy, setAiCopy] = useState("");
+
+  useEffect(() => {
+    const copy = searchParams.get("ai_copy") || "";
+    if (!copy) return;
+    setAiCopy(copy);
+    try {
+      sessionStorage.setItem("creovator_ai_design_copy", copy);
+      const eventId = searchParams.get("event_id");
+      if (eventId) sessionStorage.setItem("creovator_ai_design_event_id", eventId);
+    } catch {
+      /* ignore storage failures */
+    }
+  }, [searchParams]);
 
   const filtered =
     activeCategory === "all"
@@ -54,6 +69,26 @@ const DesignStudio = () => {
             Choose an editable template for posters, banners, invitations, and flyers —
             for tech events and beyond. Click a template to customize text, colors, and download.
           </p>
+
+          {aiCopy && (
+            <div className="mb-6 rounded-xl border border-fuchsia-400/30 bg-fuchsia-500/10 p-4 text-sm text-slate-200">
+              <p className="font-medium text-fuchsia-200 mb-1">AI promotional copy ready</p>
+              <p className="whitespace-pre-wrap text-slate-300/90 max-h-28 overflow-y-auto">{aiCopy}</p>
+              <p className="mt-2 text-xs text-slate-400">
+                Open a template and paste this into a text layer. It is not applied automatically.
+              </p>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="mt-3"
+                onClick={() => {
+                  void navigator.clipboard.writeText(aiCopy);
+                }}
+              >
+                Copy AI text
+              </Button>
+            </div>
+          )}
 
           <Tabs
             value={activeCategory}

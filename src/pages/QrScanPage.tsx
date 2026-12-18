@@ -1,33 +1,13 @@
 /**
- * QrScanPage.tsx
- *
- * Route: /qr-scan?event_id=xxx   (or opened directly from a QR scanner app)
- *
- * This page:
- *  1. Reads the scanned QR payload (JSON: { participantId, eventId }) — either
- *     from the live device camera (html5-qrcode) or pasted/typed manually.
- *  2. Marks attendance in Supabase (attendance table)
- *  3. Shows participant details + success / already-checked-in / error state
- *
- * The page can also be used as a manual lookup — staff type / paste the raw
- * QR string into the input field.
- *
- * Supabase table assumed:
- *   attendance (
- *     id uuid primary key default gen_random_uuid(),
- *     participant_id uuid references participants(id),
- *     event_id uuid references events(id),
- *     checked_in_at timestamptz default now(),
- *     checked_in_by text,          -- optional: staff name / device
- *     unique(participant_id, event_id)
- *   )
+ * Simple QR check-in — camera + manual search, CREOVATOR theme.
+ * Secure opaque tokens only; attendance via record-attendance Edge Function.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import {
   QrCode, CheckCircle2, AlertCircle, Loader2, ArrowLeft,
-  User, Building2, Tag, Mail, Phone, Clock, RefreshCw, Camera, CameraOff,
+  Camera, CameraOff, User, RefreshCw,
 } from "lucide-react";
 import { Html5Qrcode } from "html5-qrcode";
 import { supabase } from "../lib/supabase";
@@ -35,18 +15,19 @@ import { toast } from "sonner";
 import FeatureGate from "@/components/FeatureGate";
 import { loadCurrentUserPlan } from "@/lib/planAccess";
 import type { UserPlanSnapshot } from "@/lib/entitlements";
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-interface QrPayload {
-  participantId: string;
-  eventId: string;
-}
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  classifyScanError,
+  scanFeedbackDetail,
+  scanFeedbackTitle,
+  type ScanFeedbackKind,
+} from "@/lib/qrScanFeedback";
 
 interface ParticipantDetail {
   id: string;
   name: string;
   email?: string;
-  phone?: string;
   organization?: string;
   category?: string;
   list_name?: string;
@@ -54,40 +35,51 @@ interface ParticipantDetail {
 
 type ScanState = "idle" | "loading" | "success" | "already" | "error";
 
-// ─── Parse QR payload ─────────────────────────────────────────────────────────
-const parseQrPayload = (raw: string): QrPayload | null => {
+const extractToken = (raw: string): string | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
   try {
-    // New format: JSON string
-    const parsed = JSON.parse(raw);
-    if (parsed.participantId && parsed.eventId) return parsed;
+    const parsed = JSON.parse(trimmed) as { token?: string; participantId?: string; eventId?: string };
+    if (parsed.token?.trim()) return parsed.token.trim();
+    if (parsed.participantId || parsed.eventId) return null;
   } catch {
-    // Legacy format: "creavator:participantId:eventId"
-    const parts = raw.split(":");
-    if (parts[0] === "creavator" && parts.length >= 3) {
-      return { participantId: parts[1], eventId: parts[2] };
-    }
+    if (/^[a-f0-9]{32,}$/i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith("creavator:")) return null;
   }
   return null;
 };
 
-// ─── Component ────────────────────────────────────────────────────────────────
 const QrScanPage = () => {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [plan, setPlan] = useState<UserPlanSnapshot | null>(null);
   const [planLoading, setPlanLoading] = useState(true);
 
-  // Allow pre-filling from URL: /qr-scan?payload=<encoded>&event_id=<id>
-  const urlPayload = params.get("payload") || "";
+  const urlEventId = params.get("event_id") || "";
+  const [events, setEvents] = useState<{ id: string; name: string }[]>([]);
+  const [eventId, setEventId] = useState(urlEventId);
+  const [eventName, setEventName] = useState("");
 
-  const [inputValue, setInputValue]     = useState(urlPayload);
-  const [scanState, setScanState]       = useState<ScanState>("idle");
-  const [participant, setParticipant]   = useState<ParticipantDetail | null>(null);
-  const [checkedInAt, setCheckedInAt]   = useState<string>("");
-  const [eventName, setEventName]       = useState("");
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const [scanState, setScanState] = useState<ScanState>("idle");
+  const [feedbackKind, setFeedbackKind] = useState<ScanFeedbackKind>("ready");
+  const [participant, setParticipant] = useState<ParticipantDetail | null>(null);
+  const [checkedInAt, setCheckedInAt] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
   const [cameraOn, setCameraOn] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const lastScanRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const eventIdRef = useRef(eventId);
+  eventIdRef.current = eventId;
+
+  const [manualQuery, setManualQuery] = useState("");
+  const [manualParticipants, setManualParticipants] = useState<ParticipantDetail[]>([]);
+  const [manualParticipantId, setManualParticipantId] = useState("");
+  const [manualLoading, setManualLoading] = useState(false);
+
+  const [checkedInIds, setCheckedInIds] = useState<Set<string>>(new Set());
+  const [recent, setRecent] = useState<{ name: string; at: string }[]>([]);
+  const [registeredCount, setRegisteredCount] = useState(0);
 
   useEffect(() => {
     void loadCurrentUserPlan().then((snap) => {
@@ -96,92 +88,175 @@ const QrScanPage = () => {
     });
   }, []);
 
-  // Auto-process if payload came in via URL
   useEffect(() => {
-    if (urlPayload) handleScan(urlPayload);
+    void (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data } = await supabase
+        .from("events")
+        .select("id, name")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false });
+      setEvents(data || []);
+      if (!eventId && data?.[0]?.id) setEventId(data[0].id);
+    })();
   }, []);
 
-  // Make sure the camera is released if the user leaves the page mid-scan
+  const refreshAttendance = useCallback(async (eid: string) => {
+    if (!eid) return;
+    const [{ data: parts }, { data: att }, { data: ev }] = await Promise.all([
+      supabase.from("participants").select("id,name,email,organization,category,list_name").eq("event_id", eid).order("name"),
+      supabase.from("attendance").select("participant_id, checked_in_at").eq("event_id", eid).order("checked_in_at", { ascending: false }),
+      supabase.from("events").select("name").eq("id", eid).maybeSingle(),
+    ]);
+    if (ev?.name) setEventName(ev.name);
+    setManualParticipants((parts as ParticipantDetail[]) || []);
+    setRegisteredCount((parts || []).length);
+    const ids = new Set((att || []).map((a: { participant_id: string }) => String(a.participant_id)));
+    setCheckedInIds(ids);
+    const byId = new Map((parts || []).map((p: ParticipantDetail) => [p.id, p.name]));
+    setRecent(
+      (att || []).slice(0, 8).map((a: { participant_id: string; checked_in_at: string }) => ({
+        name: byId.get(a.participant_id) || "Participant",
+        at: a.checked_in_at
+          ? new Date(a.checked_in_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          : "",
+      }))
+    );
+  }, []);
+
+  useEffect(() => {
+    if (eventId) void refreshAttendance(eventId);
+  }, [eventId, refreshAttendance]);
+
   useEffect(() => {
     return () => {
       const s = scannerRef.current;
+      scannerRef.current = null;
+      inFlightRef.current = false;
       if (s) {
         s.stop().then(() => s.clear()).catch(() => {});
-        scannerRef.current = null;
       }
     };
   }, []);
 
-  const handleScan = async (raw = inputValue) => {
-    const trimmed = raw.trim();
-    if (!trimmed) { toast.error("Please enter or paste a QR payload."); return; }
+  const filteredManual = useMemo(() => {
+    const q = manualQuery.trim().toLowerCase();
+    if (!q) return manualParticipants;
+    return manualParticipants.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.email || "").toLowerCase().includes(q) ||
+        (p.category || "").toLowerCase().includes(q)
+    );
+  }, [manualParticipants, manualQuery]);
 
-    const payload = parseQrPayload(trimmed);
-    if (!payload) {
-      toast.error("Invalid QR code format.");
+  const resetToReady = () => {
+    setScanState("idle");
+    setFeedbackKind("ready");
+    setParticipant(null);
+    setErrorMessage("");
+    inFlightRef.current = false;
+  };
+
+  const applyResult = useCallback(async (data: any) => {
+    if (data.eventName) setEventName(data.eventName);
+    if (data.participant) setParticipant(data.participant as ParticipantDetail);
+    const at = data.checkedInAt || data.checked_in_at;
+    setCheckedInAt(
+      at
+        ? new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+        : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    );
+    if (data.alreadyCheckedIn || data.already_checked_in) {
+      setScanState("already");
+      setFeedbackKind("already");
+    } else {
+      setScanState("success");
+      setFeedbackKind("success");
+      toast.success(`${data.participant?.name || "Participant"} checked in`);
+    }
+    const eid = eventIdRef.current;
+    if (eid) await refreshAttendance(eid);
+  }, [refreshAttendance]);
+
+  const handleScan = useCallback(async (raw: string) => {
+    const now = Date.now();
+    if (inFlightRef.current) return;
+    if (now - lastScanRef.current < 1800) return;
+    lastScanRef.current = now;
+
+    const token = extractToken(raw);
+    if (!token) {
       setScanState("error");
+      setFeedbackKind("invalid");
+      setErrorMessage(scanFeedbackDetail("invalid"));
       return;
     }
 
+    inFlightRef.current = true;
     setScanState("loading");
+    setFeedbackKind("validating");
     setParticipant(null);
+    setErrorMessage("");
 
     try {
-      // 1. Fetch event name
-      const { data: ev } = await supabase
-        .from("events").select("name").eq("id", payload.eventId).single();
-      if (ev) setEventName(ev.name);
-
-      // 2. Fetch participant details
-      const { data: pData, error: pErr } = await supabase
-        .from("participants")
-        .select("id,name,email,phone,organization,category,list_name")
-        .eq("id", payload.participantId)
-        .single();
-
-      if (pErr || !pData) {
-        setScanState("error");
-        toast.error("Participant not found.");
-        return;
+      const { data, error } = await supabase.functions.invoke("record-attendance", {
+        body: {
+          mode: "qr",
+          payload: { token },
+          expectedEventId: eventIdRef.current || undefined,
+        },
+      });
+      if (error || !data?.success) {
+        throw new Error(data?.error || error?.message || "Check-in failed");
       }
-      setParticipant(pData);
-
-      // 3. Try to insert attendance record (unique constraint prevents duplicates)
-      const { error: attErr } = await supabase
-        .from("attendance")
-        .insert({
-          participant_id: payload.participantId,
-          event_id: payload.eventId,
-          checked_in_at: new Date().toISOString(),
-        });
-
-      if (attErr) {
-        if (attErr.code === "23505") {
-          // Unique violation — already checked in
-          // Fetch the existing record to show time
-          const { data: existing } = await supabase
-            .from("attendance")
-            .select("checked_in_at")
-            .eq("participant_id", payload.participantId)
-            .eq("event_id", payload.eventId)
-            .single();
-
-          if (existing) {
-            const dt = new Date(existing.checked_in_at);
-            setCheckedInAt(dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-          }
-          setScanState("already");
-        } else {
-          throw attErr;
-        }
-      } else {
-        setScanState("success");
-        setCheckedInAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-      }
+      await applyResult(data);
     } catch (err: any) {
-      console.error(err);
+      const kind = classifyScanError(err?.message);
       setScanState("error");
-      toast.error("Error: " + err.message);
+      setFeedbackKind(kind);
+      setErrorMessage(scanFeedbackDetail(kind, err?.message));
+      toast.error(scanFeedbackTitle(kind));
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, [applyResult]);
+
+  const handleManualCheckIn = async () => {
+    if (!eventId || !manualParticipantId) {
+      toast.error("Select a participant");
+      return;
+    }
+    if (inFlightRef.current || manualLoading) return;
+    inFlightRef.current = true;
+    setManualLoading(true);
+    setScanState("loading");
+    setFeedbackKind("validating");
+    try {
+      const { data, error } = await supabase.functions.invoke("record-attendance", {
+        body: {
+          mode: "manual",
+          eventId,
+          participantId: manualParticipantId,
+          expectedEventId: eventId,
+        },
+      });
+      if (error || !data?.success) {
+        throw new Error(data?.error || error?.message || "Manual check-in failed");
+      }
+      await applyResult(data);
+      setManualParticipantId("");
+      setManualQuery("");
+    } catch (err: any) {
+      const kind = classifyScanError(err?.message);
+      setScanState("error");
+      setFeedbackKind(kind);
+      setErrorMessage(scanFeedbackDetail(kind, err?.message));
+      toast.error(scanFeedbackTitle(kind));
+    } finally {
+      setManualLoading(false);
+      inFlightRef.current = false;
     }
   };
 
@@ -190,69 +265,44 @@ const QrScanPage = () => {
     scannerRef.current = null;
     setCameraOn(false);
     if (s) {
-      try { await s.stop(); } catch { /* already stopped */ }
-      try { s.clear(); } catch { /* nothing to clear */ }
+      try { await s.stop(); } catch { /* */ }
+      try { s.clear(); } catch { /* */ }
     }
   };
 
   const startCamera = async () => {
-    setScanState("idle");
-    setParticipant(null);
+    if (!eventId) {
+      toast.error("Select an event first");
+      return;
+    }
+    if (scannerRef.current) {
+      await stopCamera();
+    }
+    resetToReady();
     setCameraOn(true);
-    // Wait a tick for the #qr-reader container to mount before attaching the camera
-    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 80));
     try {
       const scanner = new Html5Qrcode("qr-reader");
       scannerRef.current = scanner;
       await scanner.start(
         { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 250, height: 250 } },
+        { fps: 8, qrbox: { width: 260, height: 260 } },
         (decodedText) => {
-          setInputValue(decodedText);
-          stopCamera();
-          handleScan(decodedText);
+          void handleScan(decodedText);
         },
-        () => { /* ignore per-frame decode misses */ }
+        () => {}
       );
-    } catch (err) {
-      toast.error("Unable to access the camera. You can paste the QR data instead.");
+    } catch {
+      setFeedbackKind("camera");
+      setScanState("error");
+      setErrorMessage(scanFeedbackDetail("camera"));
+      toast.error(scanFeedbackTitle("camera"));
       scannerRef.current = null;
       setCameraOn(false);
     }
   };
 
-  const reset = () => {
-    setScanState("idle");
-    setParticipant(null);
-    setInputValue("");
-    setCheckedInAt("");
-    setTimeout(() => inputRef.current?.focus(), 100);
-  };
-
-  // ── UI helpers ──
-  const stateConfig = {
-    success: {
-      icon: <CheckCircle2 className="h-12 w-12 text-emerald-500" />,
-      title: "Attendance Marked!",
-      subtitle: `Checked in at ${checkedInAt}`,
-      bg: "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-700",
-      titleColor: "text-emerald-700 dark:text-emerald-300",
-    },
-    already: {
-      icon: <AlertCircle className="h-12 w-12 text-amber-500" />,
-      title: "Already Checked In",
-      subtitle: `Previously checked in at ${checkedInAt}`,
-      bg: "bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-700",
-      titleColor: "text-amber-700 dark:text-amber-300",
-    },
-    error: {
-      icon: <AlertCircle className="h-12 w-12 text-red-500" />,
-      title: "Verification Failed",
-      subtitle: "Invalid or unrecognised QR code.",
-      bg: "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-700",
-      titleColor: "text-red-700 dark:text-red-300",
-    },
-  };
+  const notArrived = Math.max(0, registeredCount - checkedInIds.size);
 
   return (
     <FeatureGate
@@ -261,129 +311,185 @@ const QrScanPage = () => {
       flag="qr_checkin"
       featureLabel="QR check-in"
     >
-    <div className="min-h-screen bg-background flex flex-col">
-      {/* Top bar */}
-      <div className="flex items-center justify-between px-6 py-3 border-b border-border bg-card">
-        <button onClick={() => navigate(-1)}
-          className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
-          <ArrowLeft className="h-4 w-4" /> Back
-        </button>
-        <h1 className="font-bold text-violet-500 flex items-center gap-2">
-          <QrCode className="h-4 w-4" /> QR Attendance Scanner
-        </h1>
-        <div className="w-20" />
-      </div>
-
-      <div className="flex-1 flex flex-col items-center justify-start p-6 gap-6 max-w-lg mx-auto w-full pt-10">
-
-        {/* Camera scanner */}
-        <div className="w-full bg-card border border-border rounded-2xl p-5 shadow-sm">
-          <p className="text-sm font-semibold mb-3 text-muted-foreground uppercase tracking-wide">
-            Scan with camera
-          </p>
-          {cameraOn && (
-            <div id="qr-reader" className="w-full overflow-hidden rounded-xl mb-3" />
-          )}
-          {!cameraOn ? (
-            <button onClick={startCamera}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors">
-              <Camera className="h-4 w-4" /> Start Camera
-            </button>
-          ) : (
-            <button onClick={stopCamera}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-border bg-background text-sm font-semibold hover:bg-accent/30 transition-colors">
-              <CameraOff className="h-4 w-4" /> Stop Camera
-            </button>
-          )}
-          <p className="text-xs text-muted-foreground mt-2 text-center">
-            Point the camera at a participant's ID card QR code.
-          </p>
-        </div>
-
-        {/* Input area — always visible so staff can scan next */}
-        <div className="w-full bg-card border border-border rounded-2xl p-5 shadow-sm">
-          <p className="text-sm font-semibold mb-3 text-muted-foreground uppercase tracking-wide">
-            Or paste / type QR payload
-          </p>
-          <textarea
-            ref={inputRef}
-            value={inputValue}
-            onChange={e => setInputValue(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleScan(); } }}
-            rows={3}
-            placeholder='Paste QR data here, e.g. {"participantId":"...","eventId":"..."}'
-            className="w-full px-3 py-2 rounded-xl border border-border bg-background text-sm resize-none focus:outline-none focus:ring-2 focus:ring-violet-400"
-          />
-          <button onClick={() => handleScan()} disabled={scanState === "loading"}
-            className="mt-3 w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 transition-colors disabled:opacity-50">
-            {scanState === "loading"
-              ? <><Loader2 className="h-4 w-4 animate-spin" /> Verifying…</>
-              : <><QrCode className="h-4 w-4" /> Verify & Mark Attendance</>}
+      <div className="min-h-screen bg-background flex flex-col">
+        <div className="flex items-center justify-between px-6 py-3 border-b border-border bg-card">
+          <button
+            onClick={() => {
+              void stopCamera();
+              navigate(-1);
+            }}
+            className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" /> Back
           </button>
+          <h1 className="font-bold text-[#F9BB1E] flex items-center gap-2">
+            <QrCode className="h-4 w-4" /> QR Check-in
+          </h1>
+          <div className="w-16" />
         </div>
 
-        {/* Result card */}
-        {(scanState === "success" || scanState === "already" || scanState === "error") && (
-          <div className={`w-full border rounded-2xl p-5 shadow-sm ${stateConfig[scanState].bg}`}>
-            <div className="flex flex-col items-center gap-2 mb-4">
-              {stateConfig[scanState].icon}
-              <h2 className={`text-lg font-bold ${stateConfig[scanState].titleColor}`}>
-                {stateConfig[scanState].title}
-              </h2>
-              <p className="text-sm text-muted-foreground flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5" />
-                {stateConfig[scanState].subtitle}
-              </p>
-              {eventName && (
-                <span className="text-xs px-3 py-1 rounded-full bg-violet-100 dark:bg-violet-800 text-violet-600 dark:text-violet-300 font-medium">
-                  {eventName}
-                </span>
-              )}
-            </div>
-
-            {participant && (
-              <div className="bg-white/60 dark:bg-black/20 rounded-xl p-4 space-y-2 text-sm">
-                <div className="flex items-center gap-2 font-semibold text-base">
-                  <User className="h-4 w-4 text-violet-500" />
-                  {participant.name}
-                </div>
-                {participant.organization && (
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Building2 className="h-4 w-4" /> {participant.organization}
-                  </div>
-                )}
-                {participant.category && (
-                  <div className="flex items-center gap-2">
-                    <Tag className="h-4 w-4 text-violet-400" />
-                    <span className="text-violet-600 dark:text-violet-300 font-medium">{participant.category}</span>
-                  </div>
-                )}
-                {participant.email && (
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Mail className="h-4 w-4" /> {participant.email}
-                  </div>
-                )}
-                {participant.phone && (
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Phone className="h-4 w-4" /> {participant.phone}
-                  </div>
-                )}
-                {participant.list_name && (
-                  <div className="text-xs text-muted-foreground pt-1 border-t border-border/40">
-                    List: <span className="font-medium">{participant.list_name}</span>
-                  </div>
-                )}
-              </div>
+        <div className="flex-1 max-w-lg mx-auto w-full p-6 space-y-5">
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">Event</label>
+            <select
+              value={eventId}
+              onChange={(e) => {
+                void stopCamera();
+                resetToReady();
+                setEventId(e.target.value);
+              }}
+              className="mt-1 w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm"
+            >
+              <option value="">Select event</option>
+              {events.map((e) => (
+                <option key={e.id} value={e.id}>{e.name}</option>
+              ))}
+            </select>
+            {eventName && (
+              <p className="text-xs text-muted-foreground mt-1">{eventName}</p>
             )}
-
-            <button onClick={reset}
-              className="mt-4 w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-white/50 dark:bg-black/20 text-sm font-medium hover:bg-white/80 dark:hover:bg-black/30 transition-colors">
-              <RefreshCw className="h-4 w-4" /> Scan Next
-            </button>
           </div>
-        )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-border bg-card p-3 text-center">
+              <p className="text-2xl font-bold text-emerald-500">{checkedInIds.size}</p>
+              <p className="text-xs text-muted-foreground">Checked in</p>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-3 text-center">
+              <p className="text-2xl font-bold text-amber-500">{notArrived}</p>
+              <p className="text-xs text-muted-foreground">Not arrived</p>
+            </div>
+          </div>
+
+          {cameraOn ? (
+            <div className="space-y-2">
+              <div id="qr-reader" className="w-full overflow-hidden rounded-xl border border-border" />
+              <p className="text-xs text-center text-muted-foreground">
+                {scanState === "loading"
+                  ? scanFeedbackTitle("validating")
+                  : scanFeedbackTitle("ready")}
+              </p>
+              <Button variant="outline" className="w-full gap-2" onClick={() => void stopCamera()}>
+                <CameraOff className="h-4 w-4" /> Stop Camera
+              </Button>
+            </div>
+          ) : (
+            <Button className="w-full gap-2 bg-[#F9BB1E] text-[#0F0A1F] hover:bg-[#F9BB1E]/90" onClick={() => void startCamera()}>
+              <Camera className="h-4 w-4" /> Open Camera
+            </Button>
+          )}
+
+          <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+            <p className="text-sm font-semibold">Manual Check-in</p>
+            <Input
+              placeholder="Search participant…"
+              value={manualQuery}
+              onChange={(e) => setManualQuery(e.target.value)}
+              disabled={!eventId}
+            />
+            <select
+              value={manualParticipantId}
+              onChange={(e) => setManualParticipantId(e.target.value)}
+              disabled={!eventId}
+              className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm"
+            >
+              <option value="">Select participant</option>
+              {filteredManual.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {checkedInIds.has(p.id) ? " · checked in" : ""}
+                  {p.category ? ` · ${p.category}` : ""}
+                </option>
+              ))}
+            </select>
+            <Button
+              className="w-full"
+              disabled={manualLoading || !manualParticipantId || !eventId || inFlightRef.current}
+              onClick={() => void handleManualCheckIn()}
+            >
+              {manualLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm check-in"}
+            </Button>
+          </div>
+
+          {scanState === "loading" && (
+            <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground py-4">
+              <Loader2 className="h-4 w-4 animate-spin" /> {scanFeedbackTitle("validating")}
+            </div>
+          )}
+
+          {(scanState === "success" || scanState === "already") && participant && (
+            <div
+              className={`rounded-xl border p-4 ${
+                scanState === "success"
+                  ? "border-emerald-300 bg-emerald-50 dark:bg-emerald-900/20"
+                  : "border-amber-300 bg-amber-50 dark:bg-amber-900/20"
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                {scanState === "success" ? (
+                  <CheckCircle2 className="h-6 w-6 text-emerald-500 shrink-0" />
+                ) : (
+                  <AlertCircle className="h-6 w-6 text-amber-500 shrink-0" />
+                )}
+                <div>
+                  <p className="font-semibold">{scanFeedbackTitle(feedbackKind)}</p>
+                  <p className="font-medium flex items-center gap-2 mt-1">
+                    <User className="h-4 w-4" /> {participant.name}
+                  </p>
+                  <p className="text-sm text-muted-foreground mt-0.5">
+                    {scanFeedbackDetail(feedbackKind)}
+                    {checkedInAt ? ` · ${checkedInAt}` : ""}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-3 gap-1"
+                onClick={resetToReady}
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Continue scanning
+              </Button>
+            </div>
+          )}
+
+          {scanState === "error" && (
+            <div className="rounded-xl border border-red-300 bg-red-50 dark:bg-red-900/20 p-4">
+              <p className="font-semibold text-red-700 dark:text-red-300 flex items-center gap-2">
+                <AlertCircle className="h-5 w-5" /> {scanFeedbackTitle(feedbackKind)}
+              </p>
+              <p className="text-sm text-muted-foreground mt-1">{errorMessage}</p>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-3 gap-1"
+                onClick={resetToReady}
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Try again
+              </Button>
+            </div>
+          )}
+
+          {recent.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+                Recent check-ins
+              </p>
+              <ul className="space-y-1.5">
+                {recent.map((r, i) => (
+                  <li
+                    key={`${r.name}-${r.at}-${i}`}
+                    className="flex items-center justify-between text-sm rounded-lg border border-border px-3 py-2"
+                  >
+                    <span>{r.name}</span>
+                    <span className="text-xs text-muted-foreground">{r.at}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
     </FeatureGate>
   );
 };

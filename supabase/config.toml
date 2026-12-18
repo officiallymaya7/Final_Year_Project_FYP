@@ -79,3 +79,27 @@ verify_jwt = false
 import_map = "./functions/billing/deno.json"
 entrypoint = "./functions/billing/index.ts"
 
+
+[functions.record-attendance]
+enabled = true
+verify_jwt = false
+import_map = "./functions/record-attendance/deno.json"
+entrypoint = "./functions/record-attendance/index.ts"
+
+[functions.process-email-jobs]
+enabled = true
+verify_jwt = false
+import_map = "./functions/process-email-jobs/deno.json"
+entrypoint = "./functions/process-email-jobs/index.ts"
+
+[functions.manage-qr-credentials]
+enabled = true
+verify_jwt = false
+import_map = "./functions/manage-qr-credentials/deno.json"
+entrypoint = "./functions/manage-qr-credentials/index.ts"
+
+[functions.issue-certificate]
+enabled = true
+verify_jwt = false
+import_map = "./functions/issue-certificate/deno.json"
+entrypoint = "./functions/issue-certificate/index.ts"
